@@ -8,6 +8,7 @@ import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import SectionHeading from "../components/ui/SectionHeading";
 import WeatherWidget from "../components/weather/WeatherWidget";
+import { useTrip } from "../contexts/TripContext";
 
 function useCountdown(targetDate) {
   const [now, setNow] = useState(() => Date.now());
@@ -58,6 +59,7 @@ function HotelDetails() {
 }
 
 export default function Home() {
+  const tripContext = useTrip();
   const [installPrompt, setInstallPrompt] = useState(null);
   const [isIos, setIsIos] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
@@ -190,7 +192,7 @@ export default function Home() {
           <h2 id="preparatifs-title" className="mt-2 text-xl font-semibold text-white">Les préparatifs</h2>
           <p className="mt-1 text-sm leading-6 text-slate-400">La checklist partagée des essentiels à acheter et à emporter.</p>
         </div>
-        <Button className="mt-4 w-full sm:mt-0 sm:w-auto" href="/checklist" icon={ClipboardCheck}>Ouvrir la checklist</Button>
+        <Button className="mt-4 w-full sm:mt-0 sm:w-auto" href={`/trip/${tripContext?.tripId}/checklist`} icon={ClipboardCheck}>Ouvrir la checklist</Button>
       </section>
     </div>
   );

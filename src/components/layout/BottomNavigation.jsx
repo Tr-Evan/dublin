@@ -1,23 +1,26 @@
-import { useLocation, NavLink } from "react-router-dom";
+import { useLocation, NavLink, useParams } from "react-router-dom";
 import { Compass, FileLock2, Home, Users } from "lucide-react";
 
-const navigationItems = [
-  { to: "/", label: "Accueil", icon: Home, end: true },
-  { to: "/explorer", label: "Explorer", icon: Compass },
-  { to: "/documents", label: "Coffre-fort", icon: FileLock2 },
-  { to: "/family", label: "Famille", icon: Users },
+const tripNavigationItems = [
+  { path: "", label: "Accueil", icon: Home, end: true },
+  { path: "explorer", label: "Explorer", icon: Compass },
+  { path: "documents", label: "Coffre-fort", icon: FileLock2 },
+  { path: "family", label: "Famille", icon: Users },
 ];
-
-const explorePaths = ["/explorer", "/programme", "/visites", "/food", "/pubs"];
 
 export default function BottomNavigation() {
   const { pathname } = useLocation();
+  const { tripId } = useParams();
+  const base = tripId ? `/trip/${tripId}` : "";
+  const navigationItems = tripId
+    ? tripNavigationItems.map(({ path, ...item }) => ({ ...item, to: path ? `${base}/${path}` : base, end: path === "" }))
+    : [{ to: "/", label: "Voyages", icon: Home, end: true }];
 
   return (
     <nav aria-label="Navigation principale" className="fixed inset-x-0 bottom-0 z-50 border-t border-white/[0.07] bg-ink/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-2xl md:inset-y-0 md:right-auto md:w-64 md:border-r md:border-t-0 md:px-4 md:py-6">
       <div className="mx-auto flex max-w-md items-stretch justify-around md:max-w-none md:flex-col md:justify-start md:gap-1">
         {navigationItems.map(({ to, label, icon: Icon, end }) => {
-          const isExploreItem = to === "/explorer" && explorePaths.includes(pathname);
+          const isExploreItem = to.endsWith("/explorer") && ["/explorer", "/programme", "/visites", "/food", "/pubs"].some((path) => pathname === `${base}${path}`);
           const isOtherItem = to !== "/" && pathname.startsWith(to);
           const active = to === "/" ? pathname === "/" : isExploreItem || isOtherItem;
           return (

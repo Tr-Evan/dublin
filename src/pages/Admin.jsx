@@ -17,6 +17,7 @@ import useSchedule from "../hooks/useSchedule";
 import { setActivityDate, setActivityVisited } from "../services/familyService";
 import { deletePlace, deletePlaceImages, savePlace, seedInitialPlaces, syncItineraryMetadata, uploadPlaceImages } from "../services/placeService";
 import { hasSupabaseConfig, supabase } from "../services/supabaseClient";
+import { useTrip } from "../contexts/TripContext";
 
 const placeKinds = [
   { key: "visite", label: "Visites" },
@@ -223,7 +224,7 @@ function AdminWorkspace({ auth }) {
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div><Badge tone="mint" icon={ShieldCheck}>Session administrateur · {auth.session.user.email}</Badge><h1 className="mt-4 text-3xl font-semibold tracking-tight text-white sm:text-4xl">Le mode édition</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-muted">Outils disponibles dans les onglets : lieux, journal, coffre-fort et checklist.</p></div>
         <div className="flex flex-wrap gap-2">
-          <Link to="/budget" className="inline-flex min-h-11 items-center gap-2 rounded-2xl border border-mint/20 bg-mint/[0.06] px-4 text-sm font-semibold text-mint transition hover:bg-mint/[0.12]"><Wallet size={17} />Budget partagé</Link>
+          <Link to={tripContext?.tripId ? `/trip/${tripContext.tripId}/budget` : "/"} className="inline-flex min-h-11 items-center gap-2 rounded-2xl border border-mint/20 bg-mint/[0.06] px-4 text-sm font-semibold text-mint transition hover:bg-mint/[0.12]"><Wallet size={17} />Budget partagé</Link>
           <Button variant="secondary" icon={LogOut} onClick={() => void logOut()}>Déconnexion</Button>
         </div>
       </section>
@@ -267,6 +268,7 @@ function AdminWorkspace({ auth }) {
 }
 
 export default function Admin() {
+  const tripContext = useTrip();
   const auth = useAdminAuth();
 
   if (!hasSupabaseConfig) return <div className="glass-card mx-auto max-w-xl rounded-3xl p-6"><h1 className="text-2xl font-semibold text-white">Configurez Supabase</h1><p className="mt-3 text-sm leading-6 text-slate-400">Créez un fichier .env à partir de .env.example, renseignez l'URL du projet et sa clé anon, puis exécutez supabase/schema.sql.</p></div>;
