@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, ImagePlus, LoaderCircle, Send, X } from "lucide-react";
+import { CalendarDays, Camera, ImagePlus, Images, LoaderCircle, Send, X } from "lucide-react";
 import { publishFamilyUpdate } from "../../services/timelineService";
 import Button from "../ui/Button";
 
@@ -75,17 +75,28 @@ export default function FamilyUpdateComposer({ userId, onClose, onPublished, onQ
           </div>
           <label className="block text-xs font-medium text-slate-300">Titre<input required maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Découverte de Trinity College" className={inputClass} /></label>
           <label className="block text-xs font-medium text-slate-300">Message <span className="text-muted">(facultatif)</span><textarea maxLength={1200} rows={4} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Quelques mots pour la famille…" className={`${inputClass} resize-y py-3`} /></label>
-          <label
-            className={`flex min-h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-5 text-center transition ${dragging ? "border-mint bg-mint/[0.08]" : "border-white/20 bg-white/[0.025] hover:border-mint/45"} ${photos.length ? "text-mint" : "text-slate-300"}`}
+          <div
+            className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-5 text-center transition ${dragging ? "border-mint bg-mint/[0.08]" : "border-white/20 bg-white/[0.025]"} ${photos.length ? "text-mint" : "text-slate-300"}`}
             onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
             onDragLeave={() => setDragging(false)}
             onDrop={(event) => { event.preventDefault(); setDragging(false); setPhotoFiles(event.dataTransfer.files); }}
           >
             <ImagePlus size={22} className="text-mint" />
-            <span className="text-sm font-medium">{photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"} sélectionnée${photos.length === 1 ? "" : "s"}` : "Déposer des photos ou appuyer pour choisir"}</span>
+            <span className="text-sm font-medium">{photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"} sélectionnée${photos.length === 1 ? "" : "s"}` : "Déposer des photos ici"}</span>
             <span className="text-xs text-muted">{photos.length ? photos.map((photo) => photo.name).join(" · ") : "Jusqu'à 8 photos · 25 Mo maximum par photo · Optimisées avant partage"}</span>
-            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => setPhotoFiles(event.target.files)} />
-          </label>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label htmlFor="gallery-upload" className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm font-medium text-slate-200 transition hover:border-mint/40 hover:text-white">
+              <Images size={18} className="text-mint" />
+              Galerie
+            </label>
+            <label htmlFor="camera-upload" className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm font-medium text-slate-200 transition hover:border-mint/40 hover:text-white">
+              <Camera size={18} className="text-mint" />
+              Prendre une photo
+            </label>
+            <input className="hidden" type="file" accept="image/*, image/jpeg, image/png, image/heic" multiple id="gallery-upload" onChange={(event) => setPhotoFiles(event.target.files)} />
+            <input className="hidden" type="file" accept="image/*" capture="environment" id="camera-upload" onChange={(event) => setPhotoFiles(event.target.files)} />
+          </div>
           {!photos.length && <p className="flex items-center gap-2 text-xs text-muted"><CalendarDays size={14} className="text-mint" />Les photos sont facultatives : le souvenir peut aussi être publié sans image.</p>}
           {error && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{error}</p>}
           <div className="flex flex-wrap justify-end gap-3 border-t border-white/[0.07] pt-4">
