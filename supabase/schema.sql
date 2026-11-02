@@ -227,9 +227,10 @@ create policy "Trip members can read their trips"
 on public.trips for select to authenticated
 using ((select public.is_trip_member(id)));
 
+drop policy if exists "Authenticated users can create trips" on public.trips;
 create policy "Authenticated users can create trips"
 on public.trips for insert to authenticated
-with check ((select auth.uid()) is not null);
+with check (auth.uid() is not null);
 
 create policy "Trip members can update their trips"
 on public.trips for update to authenticated

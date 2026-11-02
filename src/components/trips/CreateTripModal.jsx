@@ -3,10 +3,12 @@ import { createPortal } from "react-dom";
 import { CalendarDays, LoaderCircle, MapPin, Plane, X } from "lucide-react";
 import Button from "../ui/Button";
 import { supabase } from "../../services/supabaseClient";
+import { useAdminAuth } from "../../auth/AdminAuth";
 
 const fieldClass = "mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-ink/80 px-3 text-sm text-white outline-none transition focus:border-mint/40";
 
 export default function CreateTripModal({ onClose, onCreated }) {
+  const { session } = useAdminAuth();
   const [title, setTitle] = useState("");
   const [destination, setDestination] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -24,25 +26,41 @@ export default function CreateTripModal({ onClose, onCreated }) {
     }
     setBusy(true);
     setError("");
-    const { data, error: createError } = await supabase
-      .from("trips")
-      .insert({
-        title: title.trim(),
-        destination: destination.trim(),
-        start_date: startDate,
-        end_date: endDate,
-        primary_color: primaryColor,
-        theme_mode: themeMode,
-      })
-      .select("id")
-      .single();
+    try {
+      if (!session?.user?.id) {
+        throw new Error("Connectez-vous avant de créer un voyage.");
+      }
 
-    if (createError) {
-      setError(`Impossible de créer le voyage : ${createError.message}`);
+      const { data: trip, error: createError } = await supabase
+        .from("trips")
+        .insert({
+          title: title.trim(),
+          destination: destination.trim(),
+          start_date: startDate,
+          end_date: endDate,
+          primary_color: primaryColor,
+          theme_mode: themeMode,
+        })
+        .select("id")
+        .single();
+
+      if (createError) throw createError;
+
+      // The database trigger may already have created this membership.
+      const { error: memberError } = await supabase
+        .from("trip_members")
+        .upsert(
+          { trip_id: trip.id, user_id: session.user.id, role: "admin" },
+          { onConflict: "trip_id,user_id", ignoreDuplicates: true },
+        );
+
+      if (memberError) throw memberError;
+      onCreated(trip.id);
+    } catch (submitError) {
+      const message = submitError instanceof Error ? submitError.message : String(submitError);
+      setError(`Impossible de créer le voyage : ${message}`);
       setBusy(false);
-      return;
     }
-    onCreated(data.id);
   }
 
   return createPortal(
