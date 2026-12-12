@@ -6,23 +6,60 @@ import getErrorMessage from "../utils/getErrorMessage";
  * Les clés Gemini / Pexels / Unsplash restent côté serveur : seul `tripId` part du navigateur,
  * avec la session de l'utilisateur, dont le rôle (`admin` ou `traveler`) est vérifié par la fonction.
  */
-export async function generateTripPlan(tripId, { refreshVisuals = false } = {}) {
+export class TripPlanError extends Error {
+  constructor(message, { status = null, code = null, details = null } = {}) {
+    super(message);
+    this.name = "TripPlanError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+/**
+ * Transforme l'erreur de `functions.invoke` en message lisible : le corps JSON `{ error, code }`
+ * renvoyé par la fonction plutôt que « Edge Function returned a non-2xx status code ».
+ */
+async function readFunctionError(error) {
+  const response = error?.context;
+  const status = typeof response?.status === "number" ? response.status : null;
+  let payload = null;
+  let text = "";
+  if (response && typeof response.text === "function") {
+    try {
+      // `clone()` : le corps reste lisible même s'il a déjà été consommé ailleurs.
+      text = await (typeof response.clone === "function" ? response.clone() : response).text();
+      payload = JSON.parse(text);
+    } catch {
+      // Corps absent ou non JSON : on garde le texte brut éventuel.
+    }
+  }
+  const fromPayload = [payload?.error, payload?.message, payload?.msg].find((value) => typeof value === "string" && value.trim());
+  const raw = text.trim() && text.length <= 300 && !text.trim().startsWith("<") ? text.trim() : "";
+  let message = fromPayload || raw;
+  if (!message) {
+    if (error?.name === "FunctionsFetchError") message = "La fonction de génération est injoignable. Vérifiez la connexion ou son déploiement.";
+    else if (error?.name === "FunctionsRelayError") message = "Le relais Supabase n'a pas pu joindre la fonction de génération.";
+    else if (status === 404) message = "La fonction « generate-trip-plan » n'est pas déployée sur ce projet Supabase.";
+    else message = getErrorMessage(error);
+  }
+  if (status && !fromPayload) message = `${message} (HTTP ${status})`;
+  return new TripPlanError(message, { status, code: typeof payload?.code === "string" ? payload.code : null, details: payload?.details ?? null });
+}
+
+/**
+ * `force` (« Régénérer les suggestions ») remplace toutes les suggestions automatiques encore
+ * libres (ni programmées, ni annotées) ; sinon seules les suggestions jamais modifiées le sont.
+ */
+export async function generateTripPlan(tripId, { refreshVisuals = false, force = false } = {}) {
   if (!supabase) throw new Error("Configurez Supabase avant de générer des suggestions.");
   if (!tripId) throw new Error("Aucun voyage n'est sélectionné.");
   if (navigator.onLine === false) throw new Error("Connexion requise pour générer des suggestions.");
 
-  const { data, error } = await supabase.functions.invoke("generate-trip-plan", { body: { tripId, refreshVisuals: Boolean(refreshVisuals) } });
-  if (error) {
-    // Les erreurs HTTP de la fonction portent un message lisible dans `{ error }`.
-    let message = getErrorMessage(error);
-    try {
-      const payload = await error.context?.json?.();
-      if (typeof payload?.error === "string" && payload.error.trim()) message = payload.error;
-    } catch {
-      // Corps absent ou non JSON : le message générique suffit.
-    }
-    throw new Error(message);
-  }
+  const { data, error } = await supabase.functions.invoke("generate-trip-plan", {
+    body: { tripId, refreshVisuals: Boolean(refreshVisuals), force: Boolean(force) },
+  });
+  if (error) throw await readFunctionError(error);
   return data;
 }
 
@@ -50,7 +87,8 @@ export function subscribeTripPlanJobs(listener) {
 
 /**
  * Lance (ou rejoint) la génération du voyage ; la promesse ne rejette jamais.
- * `refreshVisuals` remplace les visuels existants (ex. destination modifiée).
+ * `refreshVisuals` remplace les visuels existants (ex. destination modifiée) ;
+ * `force` régénère les suggestions automatiques existantes.
  */
 export function startTripPlanGeneration(tripId, options = {}) {
   const current = jobs.get(tripId);
@@ -58,17 +96,24 @@ export function startTripPlanGeneration(tripId, options = {}) {
 
   const promise = generateTripPlan(tripId, options).then(
     (result) => {
-      const job = { status: "done", result, finishedAt: Date.now() };
+      const job = { status: "done", result, options, finishedAt: Date.now() };
       setJob(tripId, job);
       return job;
     },
     (generationError) => {
-      const job = { status: "error", error: getErrorMessage(generationError), finishedAt: Date.now() };
+      const job = {
+        status: "error",
+        error: getErrorMessage(generationError),
+        errorCode: generationError?.code ?? null,
+        errorStatus: generationError?.status ?? null,
+        options,
+        finishedAt: Date.now(),
+      };
       setJob(tripId, job);
       return job;
     },
   );
-  setJob(tripId, { status: "running", startedAt: Date.now(), promise });
+  setJob(tripId, { status: "running", startedAt: Date.now(), options, promise });
   return promise;
 }
 

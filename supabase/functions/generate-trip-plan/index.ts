@@ -96,11 +96,19 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 const FREE_SUBTYPES = new Set(["park", "garden", "nature_reserve", "viewpoint", "monument", "ruins", "city_gate", "archaeological_site"]);
 
+/** Erreur renvoyée telle quelle au client : `{ error, code?, details? }` avec le statut HTTP donné. */
 class HttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string, public details?: unknown) {
     super(message);
   }
 }
+
+// Colonnes ajoutées par `supabase/add_trip_auto_plan.sql` (déjà intégré à `schema.sql`).
+const REQUIRED_TRIP_COLUMNS = ["hero_image_url", "banner_image_url", "hero_image_attribution", "auto_plan_generated_at"];
+const REQUIRED_PLACE_COLUMNS = [
+  "image_url", "image_attribution", "latitude", "longitude", "distance_meters",
+  "travel_duration_minutes", "travel_mode", "google_maps_url", "is_auto_generated",
+];
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS_HEADERS, "Content-Type": "application/json" } });
@@ -801,6 +809,35 @@ async function requireWriter(userClient: SupabaseClient, jwt: string, tripId: st
   return { userId: user.id, role: membership.role };
 }
 
+/**
+ * Seule cause de 409 : la base n'a pas encore les colonnes de la génération automatique
+ * (migration non appliquée, ou cache de schéma PostgREST pas rechargé). Rien à voir avec les lieux
+ * existants ni avec un verrou : le message liste précisément ce qui manque.
+ */
+async function assertSchema(userClient: SupabaseClient, trip: Record<string, unknown>, tripId: string): Promise<void> {
+  const missing = REQUIRED_TRIP_COLUMNS.filter((column) => !(column in trip)).map((column) => `trips.${column}`);
+  const { error } = await userClient.from("places").select(REQUIRED_PLACE_COLUMNS.join(", ")).eq("trip_id", tripId).limit(1);
+  if (error) {
+    const undefinedColumn = error.code === "42703" || /column .* does not exist/i.test(error.message);
+    if (!undefinedColumn) throw new HttpError(500, `Impossible de lire les adresses du voyage : ${error.message}`);
+    const column = error.message.match(/column\s+"?([\w.]+)"?/i)?.[1];
+    missing.push(column ? (column.includes(".") ? column : `places.${column}`) : "places (colonnes des suggestions)");
+  }
+  if (!missing.length) return;
+  throw new HttpError(
+    409,
+    `La base de données n'est pas à jour pour les suggestions automatiques (colonnes manquantes : ${missing.join(", ")}). `
+      + "Exécutez supabase/add_trip_auto_plan.sql dans le SQL Editor Supabase, puis réessayez.",
+    "SCHEMA_OUTDATED",
+    { missing },
+  );
+}
+
+/** Suggestion personnalisée par le groupe (note, photo, réservation) : jamais remplacée, même en mode `force`. */
+function isPersonalized(row: { note?: string | null; booking_link?: string | null; image_path?: string | null; image_paths?: string[] | null }): boolean {
+  return Boolean(row.note?.trim() || row.booking_link || row.image_path || row.image_paths?.length);
+}
+
 async function handle(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
   if (request.method !== "POST") throw new HttpError(405, "Méthode non autorisée.");
@@ -813,7 +850,7 @@ async function handle(request: Request): Promise<Response> {
   const authorization = request.headers.get("Authorization");
   if (!authorization?.startsWith("Bearer ")) throw new HttpError(401, "Connectez-vous pour générer des suggestions.");
 
-  let body: { tripId?: unknown; refreshVisuals?: unknown };
+  let body: { tripId?: unknown; refreshVisuals?: unknown; force?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -823,6 +860,8 @@ async function handle(request: Request): Promise<Response> {
   if (!UUID.test(tripId)) throw new HttpError(400, "Identifiant de voyage invalide.");
   // Remplacer des visuels existants (destination modifiée) est réservé à l'organisateur, comme l'édition du voyage.
   const wantsVisualRefresh = body.refreshVisuals === true;
+  // « Régénérer les suggestions » : remplace toutes les suggestions automatiques non programmées et non personnalisées.
+  const force = body.force === true;
 
   const userClient = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authorization } },
@@ -836,17 +875,43 @@ async function handle(request: Request): Promise<Response> {
   const { data: trip, error: tripError } = await userClient.from("trips").select("*").eq("id", tripId).maybeSingle();
   if (tripError) throw new HttpError(500, `Impossible de lire le voyage : ${tripError.message}`);
   if (!trip) throw new HttpError(404, "Voyage introuvable.");
-  if (!("hero_image_url" in trip) || !("auto_plan_generated_at" in trip)) {
-    throw new HttpError(409, "La base de données doit d'abord être mise à jour (supabase/add_trip_auto_plan.sql).");
-  }
+  await assertSchema(userClient, trip, tripId);
 
-  // Limite d'appels : protège les quotas des services gratuits et de Gemini.
-  const last = trip.auto_plan_generated_at ? Date.parse(trip.auto_plan_generated_at) : 0;
-  if (Date.now() - last < COOLDOWN_MS) {
-    throw new HttpError(429, "Une génération vient d'être lancée pour ce voyage. Réessayez dans une minute.");
+  // Limite d'appels (aussi en mode `force`) : protège les quotas des services gratuits et de Gemini.
+  // L'horodatage sert de verrou court ; il expire seul au bout de COOLDOWN_MS.
+  const previousRun: string | null = trip.auto_plan_generated_at ?? null;
+  const elapsed = Date.now() - (previousRun ? Date.parse(previousRun) : 0);
+  if (elapsed >= 0 && elapsed < COOLDOWN_MS) {
+    const seconds = Math.max(1, Math.ceil((COOLDOWN_MS - elapsed) / 1000));
+    throw new HttpError(429, `Une génération vient d'être lancée pour ce voyage. Réessayez dans ${seconds} s.`, "COOLDOWN", { retryAfterSeconds: seconds });
   }
-  await serviceClient.from("trips").update({ auto_plan_generated_at: new Date().toISOString() }).eq("id", tripId);
+  const { error: lockError } = await serviceClient.from("trips").update({ auto_plan_generated_at: new Date().toISOString() }).eq("id", tripId);
+  if (lockError) console.warn("Horodatage de génération non enregistré", lockError.message);
 
+  try {
+    return await generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force });
+  } catch (error) {
+    // Échec : on libère le verrou pour qu'un nouvel essai soit possible immédiatement.
+    try {
+      await serviceClient.from("trips").update({ auto_plan_generated_at: previousRun }).eq("id", tripId);
+    } catch (releaseError) {
+      console.warn("Verrou de génération non libéré", errorMessage(releaseError));
+    }
+    throw error;
+  }
+}
+
+interface GenerationContext {
+  trip: Record<string, any>;
+  tripId: string;
+  userId: string;
+  userClient: SupabaseClient;
+  serviceClient: SupabaseClient;
+  refreshVisuals: boolean;
+  force: boolean;
+}
+
+async function generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force }: GenerationContext): Promise<Response> {
   const warnings: string[] = [];
   const { city, country } = cityOf(trip);
   const coordinatePatch: Record<string, number> = {};
@@ -900,14 +965,18 @@ async function handle(request: Request): Promise<Response> {
       warnings.push(errorMessage(error));
     }
 
-    // Adresses déjà présentes : on n'efface que les suggestions automatiques intactes et non programmées.
+    // Adresses déjà présentes : seules les suggestions automatiques non programmées sont remplaçables.
+    // Par défaut, uniquement celles jamais modifiées ; en mode `force`, toutes celles sans note, photo
+    // ni réservation ajoutée par le groupe. Les adresses saisies à la main ne sont jamais touchées.
     const [{ data: existing, error: existingError }, { data: scheduled, error: scheduledError }] = await Promise.all([
-      userClient.from("places").select("id, name, is_auto_generated, created_at, updated_at").eq("trip_id", tripId),
+      userClient.from("places").select("id, name, is_auto_generated, created_at, updated_at, note, booking_link, image_path, image_paths").eq("trip_id", tripId),
       userClient.from("day_schedule").select("place_id").eq("trip_id", tripId),
     ]);
     if (existingError || scheduledError) throw new HttpError(500, `Impossible de lire les adresses du voyage : ${(existingError ?? scheduledError)!.message}`);
     const scheduledIds = new Set((scheduled ?? []).map((row) => row.place_id));
-    const replaceable = (existing ?? []).filter((row) => row.is_auto_generated && !scheduledIds.has(row.id) && row.created_at === row.updated_at);
+    const replaceable = (existing ?? []).filter((row) => row.is_auto_generated
+      && !scheduledIds.has(row.id)
+      && (force ? !isPersonalized(row) : row.created_at === row.updated_at));
     const replaceableIds = new Set(replaceable.map((row) => row.id));
     const kept = (existing ?? []).filter((row) => !replaceableIds.has(row.id));
     const keptIds = new Set(kept.map((row) => row.id));
@@ -1011,6 +1080,7 @@ async function handle(request: Request): Promise<Response> {
     radiusMeters: radius,
     inserted,
     removed,
+    forced: force,
     usedAi,
     visualsUpdated,
     visualsSource: visuals?.source ?? null,
@@ -1022,7 +1092,9 @@ Deno.serve(async (request) => {
   try {
     return await handle(request);
   } catch (error) {
-    if (error instanceof HttpError) return json({ error: error.message }, error.status);
+    if (error instanceof HttpError) {
+      return json({ error: error.message, ...(error.code ? { code: error.code } : {}), ...(error.details ? { details: error.details } : {}) }, error.status);
+    }
     console.error("generate-trip-plan", error);
     return json({ error: "La génération a échoué. Réessayez plus tard." }, 500);
   }

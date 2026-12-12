@@ -147,14 +147,14 @@ export default function Explore() {
         description="Visites, tables et sorties repérées par le groupe, avec leur place au programme."
         actions={<>
           {canWrite && addButton}
-          {canWrite && <GeneratePlacesButton refreshLabel={hasSuggestions} />}
+          {canWrite && <GeneratePlacesButton hasSuggestions={hasSuggestions} />}
           <Button href="#programme" variant="secondary" icon={CalendarDays} iconPosition="start">Programme</Button>
         </>}
       >
         {hotel && <p className="mt-5 flex items-center gap-2 text-xs text-muted"><BedDouble size={15} aria-hidden="true" className="shrink-0 text-primary" />Trajets et distances depuis {trip.accommodationName || trip.accommodationAddress || "votre hébergement"}{locating ? " · calcul en cours…" : "."}</p>}
       </PageHeader>
 
-      <TripPlanStatus />
+      <TripPlanStatus hasSuggestions={hasSuggestions} />
 
       <Card as="section" aria-label="Recherche et filtres" className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row">
