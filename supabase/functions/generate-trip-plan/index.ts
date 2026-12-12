@@ -1,10 +1,16 @@
 // HeyHans · Edge Function `generate-trip-plan`
 //
 // Repère de vrais lieux autour de l'hébergement (ou de la destination) et pose les visuels du voyage :
+//   0. Point d'ancrage : coordonnées enregistrées, sinon Photon → Nominatim → Open-Meteo (géocodage)
 //   1. OpenStreetMap (Overpass) : restaurants, cafés, bars, musées, monuments, parcs…
+//      Plusieurs instances essayées ; rayon élargi automatiquement si la zone est trop pauvre.
 //   2. Wikimedia Commons / Wikidata : photos publiques avec attribution (Pexels / Unsplash en option)
-//   3. Gemini (optionnel, JSON structuré) : sélection, description utile, estimation de prix
+//   3. Gemini (optionnel, JSON structuré) : sélection, description utile, estimation de prix.
+//      Si OpenStreetMap ne renvoie rien, Gemini propose des lieux connus, conservés seulement
+//      s'ils sont retrouvés par géocodage à proximité de l'ancrage.
 //   4. OSRM (routing.openstreetmap.de) ou estimation Haversine : distance et temps de trajet
+//   5. Chaque ligne est validée (contraintes SQL) avant insertion ; une ligne refusée n'empêche
+//      plus l'enregistrement des autres.
 //
 // Secrets : GEMINI_API_KEY (optionnel : sans clé, sélection déterministe), GEMINI_MODEL (optionnel),
 // PEXELS_API_KEY / UNSPLASH_ACCESS_KEY (optionnels). SUPABASE_URL, SUPABASE_ANON_KEY et
@@ -69,7 +75,14 @@ const OVERPASS_ENDPOINTS = [
   "https://overpass.kumi.systems/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
 ];
-const OVERPASS_BUDGET_MS = 60_000;
+const OVERPASS_BUDGET_MS = 55_000;
+// En dessous de ce nombre de candidats, le rayon est élargi (jusqu'à MAX_RADIUS_METERS).
+const MIN_CANDIDATES = 6;
+const MAX_RADIUS_METERS = 8000;
+// Les Edge Functions sont coupées vers 150 s : chaque étape optionnelle vérifie le temps restant.
+const TIME_BUDGET_MS = 130_000;
+const TRAVEL_MODES = new Set<Mode>(["walking", "transit", "driving", "cycling"]);
+const KINDS = new Set<Kind>(["visite", "food", "pub"]);
 const IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/tiff"]);
 
 // Estimation de repli : détour urbain (facteur), vitesse moyenne, temps fixe (attente, stationnement).
@@ -227,8 +240,7 @@ function cityOf(trip: Record<string, unknown>): { city: string; country: string 
   };
 }
 
-async function geocode(query: string, near?: Point | null): Promise<Point | null> {
-  if (!query.trim()) return null;
+async function geocodePhoton(query: string, near?: Point | null): Promise<Point | null> {
   const url = new URL("https://photon.komoot.io/api/");
   url.searchParams.set("q", query.slice(0, 300));
   url.searchParams.set("limit", "1");
@@ -236,9 +248,45 @@ async function geocode(query: string, near?: Point | null): Promise<Point | null
     url.searchParams.set("lat", String(near.lat));
     url.searchParams.set("lon", String(near.lng));
   }
-  const data = await fetchJson<{ features?: { geometry?: { coordinates?: number[] } }[] }>(url, {}, 7000);
+  const data = await fetchJson<{ features?: { geometry?: { coordinates?: number[] } }[] }>(url, {}, 6000);
   const coordinates = data.features?.[0]?.geometry?.coordinates;
   return coordinates ? toPoint(coordinates[1], coordinates[0]) : null;
+}
+
+async function geocodeNominatim(query: string, near?: Point | null): Promise<Point | null> {
+  const url = new URL("https://nominatim.openstreetmap.org/search");
+  url.search = new URLSearchParams({ q: query.slice(0, 300), format: "jsonv2", limit: "1", "accept-language": "fr" }).toString();
+  // Zone de préférence (non exclusive) autour du point connu.
+  if (near) url.searchParams.set("viewbox", [near.lng - 0.4, near.lat + 0.3, near.lng + 0.4, near.lat - 0.3].map((value) => value.toFixed(4)).join(","));
+  const data = await fetchJson<{ lat?: string; lon?: string }[]>(url, {}, 6000);
+  return data[0] ? toPoint(data[0].lat, data[0].lon) : null;
+}
+
+/** Open-Meteo ne connaît que les localités : réservé au centre de la destination. */
+async function geocodeOpenMeteo(city: string): Promise<Point | null> {
+  const url = new URL("https://geocoding-api.open-meteo.com/v1/search");
+  url.search = new URLSearchParams({ name: city.slice(0, 120), count: "1", language: "fr", format: "json" }).toString();
+  const data = await fetchJson<{ results?: { latitude?: number; longitude?: number }[] }>(url, {}, 6000);
+  return data.results?.[0] ? toPoint(data.results[0].latitude, data.results[0].longitude) : null;
+}
+
+/** Géocodage tolérant : chaque service public peut être saturé ou bloquer les IP des Edge Functions. */
+async function geocode(query: string, near?: Point | null, city?: string): Promise<Point | null> {
+  if (!query.trim()) return null;
+  const providers: [string, () => Promise<Point | null>][] = [
+    ["Photon", () => geocodePhoton(query, near)],
+    ["Nominatim", () => geocodeNominatim(query, near)],
+    ...(city ? [["Open-Meteo", () => geocodeOpenMeteo(city)] as [string, () => Promise<Point | null>]] : []),
+  ];
+  for (const [label, provider] of providers) {
+    try {
+      const point = await provider();
+      if (point) return point;
+    } catch (error) {
+      console.warn(`Géocodage ${label} indisponible`, errorMessage(error));
+    }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -272,28 +320,37 @@ function overpassQuery(point: Point, radius: number): string {
 
 type OverpassElement = { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Tags };
 
-async function fetchOverpass(point: Point, radius: number): Promise<OverpassElement[]> {
+/**
+ * Essaie chaque instance Overpass jusqu'à `deadline`. L'instance qui a répondu passe en tête pour
+ * les requêtes suivantes (élargissement du rayon). Lève une erreur si aucune n'a répondu.
+ */
+async function fetchOverpass(point: Point, radius: number, deadline: number): Promise<OverpassElement[]> {
   const query = overpassQuery(point, radius);
-  const deadline = Date.now() + OVERPASS_BUDGET_MS;
   let lastError: unknown = null;
-  for (const endpoint of OVERPASS_ENDPOINTS) {
+  for (const endpoint of [...OVERPASS_ENDPOINTS]) {
     const remaining = deadline - Date.now();
-    if (remaining < 5000) break;
+    if (remaining < 5000) {
+      lastError ??= new Error("délai dépassé");
+      break;
+    }
     try {
       const data = await fetchJson<{ elements?: OverpassElement[]; remark?: string }>(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ data: query }),
-      }, Math.min(45_000, remaining));
+      }, Math.min(40_000, remaining));
       // Erreur d'exécution renvoyée avec un statut 200 : on tente l'instance suivante.
       if (!data.elements?.length && data.remark) throw new Error(data.remark.slice(0, 160));
-      return data.elements ?? [];
+      if (!Array.isArray(data.elements)) throw new Error("réponse sans liste d'éléments");
+      OVERPASS_ENDPOINTS.splice(OVERPASS_ENDPOINTS.indexOf(endpoint), 1);
+      OVERPASS_ENDPOINTS.unshift(endpoint);
+      return data.elements;
     } catch (error) {
       lastError = error;
       console.warn(`Overpass ${new URL(endpoint).host} indisponible`, errorMessage(error));
     }
   }
-  throw new Error(`OpenStreetMap est momentanément indisponible, réessayez dans quelques minutes (${errorMessage(lastError)}).`);
+  throw new Error(`OpenStreetMap (Overpass) est momentanément indisponible (${errorMessage(lastError)}).`);
 }
 
 function classify(tags: Tags): { kind: Kind; subtype: string } | null {
@@ -390,6 +447,32 @@ const GEMINI_SCHEMA = {
   required: ["places"],
 };
 
+/** Appel Gemini en sortie JSON structurée ; lève une erreur lisible si la réponse est vide ou tronquée. */
+async function callGemini(apiKey: string, model: string, prompt: string, schema: unknown, temperature: number): Promise<{ places?: Record<string, unknown>[] }> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const data = await fetchJson<{ candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[] }>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: schema,
+        temperature,
+        maxOutputTokens: 16_384,
+      },
+    }),
+  }, 35_000);
+  const candidate = data.candidates?.[0];
+  const text = candidate?.content?.parts?.filter((part) => !part.thought).map((part) => part.text ?? "").join("") ?? "";
+  if (!text.trim()) throw new Error(`réponse Gemini vide${candidate?.finishReason ? ` (${candidate.finishReason})` : ""}`);
+  try {
+    return JSON.parse(text) as { places?: Record<string, unknown>[] };
+  } catch {
+    throw new Error(`réponse Gemini illisible${candidate?.finishReason ? ` (${candidate.finishReason})` : ""}`);
+  }
+}
+
 async function enrichWithGemini(
   apiKey: string,
   model: string,
@@ -424,23 +507,7 @@ async function enrichWithGemini(
     `Lieux candidats : ${JSON.stringify(compact)}`,
   ].join("\n");
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const data = await fetchJson<{ candidates?: { content?: { parts?: { text?: string }[] } }[] }>(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: GEMINI_SCHEMA,
-        temperature: 0.4,
-        maxOutputTokens: 16_384,
-      },
-    }),
-  }, 35_000);
-
-  const text = data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
-  const parsed = JSON.parse(text) as { places?: Record<string, unknown>[] };
+  const parsed = await callGemini(apiKey, model, prompt, GEMINI_SCHEMA, 0.4);
   const known = new Set(candidates.map((candidate) => candidate.ref));
   const result = new Map<string, Enrichment>();
   for (const item of parsed.places ?? []) {
@@ -455,6 +522,96 @@ async function enrichWithGemini(
   }
   if (!result.size) throw new Error("réponse Gemini vide");
   return result;
+}
+
+const GEMINI_SUGGEST_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    places: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          name: { type: "STRING" },
+          kind: { type: "STRING", enum: ["visite", "food", "pub"] },
+          category: { type: "STRING" },
+          address: { type: "STRING" },
+          description: { type: "STRING" },
+          price_label: { type: "STRING" },
+        },
+        required: ["name", "kind", "description", "price_label"],
+      },
+    },
+  },
+  required: ["places"],
+};
+
+/**
+ * Repli quand OpenStreetMap ne renvoie rien : Gemini propose des lieux connus, puis chacun est
+ * géocodé ; seuls ceux retrouvés à distance raisonnable de l'ancrage sont conservés (pas d'invention).
+ */
+async function suggestWithGemini(
+  apiKey: string,
+  model: string,
+  context: Record<string, unknown>,
+  anchor: Point,
+  radius: number,
+  quotas: Record<Kind, number>,
+  city: string,
+): Promise<{ candidates: Candidate[]; enrichment: Map<string, Enrichment> }> {
+  const prompt = [
+    "Tu es Hans, concierge de voyage francophone. Propose des lieux RÉELS, existants et ouverts, à proximité du point indiqué.",
+    `Contexte du voyage : ${JSON.stringify(context)}`,
+    `Point de départ : ${anchor.lat.toFixed(5)}, ${anchor.lng.toFixed(5)} · rayon souhaité : ${Math.round(radius / 100) / 10} km.`,
+    `Nombre : jusqu'à ${quotas.visite} « visite » (musées, monuments, parcs, points de vue), ${quotas.food} « food » (restaurants, cafés), ${quotas.pub} « pub » (bars, pubs).`,
+    "Règles :",
+    "- Uniquement des lieux dont tu es certain de l'existence, avec leur nom exact et leur adresse postale (rue, ville). En cas de doute, omets le lieu.",
+    "- description : 1 à 2 phrases en français (max 220 caractères), utiles sur place.",
+    "- price_label : « Gratuit » si l'accès est libre ; sinon fourchette indicative par personne en devise locale (ex. « ~15–25 € ») ; « Tarif selon activité » si inconnu.",
+    "- category : libellé court en français (ex. « Musée », « Pub traditionnel », « Café »).",
+  ].join("\n");
+  const parsed = await callGemini(apiKey, model, prompt, GEMINI_SUGGEST_SCHEMA, 0.3);
+
+  const maxDistance = Math.min(12_000, Math.max(3000, radius * 2));
+  const items = (parsed.places ?? []).slice(0, quotas.visite + quotas.food + quotas.pub + 6);
+  const located = await mapLimit(items, 4, async (item) => {
+    const name = clean(item.name, 120);
+    const kind = clean(item.kind, 10) as Kind;
+    if (!name || !KINDS.has(kind)) return null;
+    const address = clean(item.address, 300);
+    const point = await geocodePhoton([name, address || city].filter(Boolean).join(", "), anchor).catch(() => null);
+    if (!point) return null;
+    const crowMeters = haversine(anchor, point);
+    if (crowMeters > maxDistance) return null;
+    const category = clean(item.category, 60) || (kind === "visite" ? "Visite" : kind === "food" ? "Restaurant" : "Bar");
+    const candidate: Candidate = {
+      ref: `ai-${normalize(name).replaceAll(" ", "-").slice(0, 60)}`,
+      name,
+      kind,
+      subtype: "ai",
+      category,
+      point,
+      tags: address ? { "addr:full": address } : {},
+      crowMeters,
+      score: -crowMeters / maxDistance,
+    };
+    const enrichment: Enrichment = {
+      description: clean(item.description, 400),
+      priceLabel: clean(item.price_label, 60),
+      openingHours: "",
+      category,
+    };
+    return { candidate, enrichment };
+  });
+
+  const candidates: Candidate[] = [];
+  const enrichment = new Map<string, Enrichment>();
+  for (const entry of located) {
+    if (!entry || enrichment.has(entry.candidate.ref)) continue;
+    candidates.push(entry.candidate);
+    enrichment.set(entry.candidate.ref, entry.enrichment);
+  }
+  return { candidates, enrichment };
 }
 
 function fallbackPrice(candidate: Candidate): string {
@@ -480,13 +637,25 @@ function selectPlaces(candidates: Candidate[], enrichment: Map<string, Enrichmen
     counts[candidate.kind] += 1;
     return true;
   };
-  if (enrichment) return candidates.filter((candidate) => enrichment.has(candidate.ref)).filter(take);
+  const ordered = [...candidates].sort((a, b) => b.score - a.score);
+  const chosen = new Set<string>();
+  if (enrichment) {
+    for (const candidate of candidates) {
+      if (enrichment.has(candidate.ref) && take(candidate)) chosen.add(candidate.ref);
+    }
+    // Gemini trop sélectif (ou réponse partielle) : complément avec les mieux notés.
+    if (chosen.size < MIN_CANDIDATES) {
+      for (const candidate of ordered) {
+        if (chosen.size >= MIN_CANDIDATES) break;
+        if (!chosen.has(candidate.ref) && take(candidate)) chosen.add(candidate.ref);
+      }
+    }
+    return candidates.filter((candidate) => chosen.has(candidate.ref));
+  }
 
   // Sans IA : les mieux notés, avec au plus la moitié du quota par catégorie (pas 8 musées d'affilée),
   // puis complément avec les suivants si la zone manque de variété.
-  const ordered = [...candidates].sort((a, b) => b.score - a.score);
   const perCategory = new Map<string, number>();
-  const chosen = new Set<string>();
   for (const candidate of ordered) {
     const key = `${candidate.kind}:${candidate.category}`;
     const used = perCategory.get(key) ?? 0;
@@ -839,6 +1008,7 @@ function isPersonalized(row: { note?: string | null; booking_link?: string | nul
 }
 
 async function handle(request: Request): Promise<Response> {
+  const startedAt = Date.now();
   if (request.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
   if (request.method !== "POST") throw new HttpError(405, "Méthode non autorisée.");
 
@@ -889,7 +1059,7 @@ async function handle(request: Request): Promise<Response> {
   if (lockError) console.warn("Horodatage de génération non enregistré", lockError.message);
 
   try {
-    return await generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force });
+    return await generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force, startedAt });
   } catch (error) {
     // Échec : on libère le verrou pour qu'un nouvel essai soit possible immédiatement.
     try {
@@ -909,32 +1079,90 @@ interface GenerationContext {
   serviceClient: SupabaseClient;
   refreshVisuals: boolean;
   force: boolean;
+  startedAt: number;
 }
 
-async function generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force }: GenerationContext): Promise<Response> {
+type PlaceRow = Record<string, unknown> & { id: string; name: string };
+
+/**
+ * Validation avant insertion, calquée sur les contraintes de `places` (schema.sql) : une valeur
+ * invalide est corrigée ou retirée plutôt que de faire échouer tout le lot.
+ */
+function sanitizeRow(row: PlaceRow): PlaceRow | null {
+  const name = clean(row.name, 120);
+  if (!name || typeof row.id !== "string" || !row.id || !KINDS.has(row.kind as Kind)) return null;
+  const point = toPoint(row.latitude, row.longitude);
+  const httpsOrNull = (value: unknown, pattern = /^https:\/\//) =>
+    typeof value === "string" && pattern.test(value) && value.length <= 2000 ? value : null;
+  const nonNegativeInt = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : null);
+  return {
+    ...row,
+    name,
+    category: clean(row.category, 80),
+    description: clean(row.description, 600),
+    address: clean(row.address, 300),
+    opening_hours: clean(row.opening_hours, 200),
+    price: clean(row.price, 60) || "Tarif non communiqué",
+    official_website: httpsOrNull(row.official_website),
+    latitude: point?.lat ?? null,
+    longitude: point?.lng ?? null,
+    distance_meters: nonNegativeInt(row.distance_meters),
+    travel_duration_minutes: nonNegativeInt(row.travel_duration_minutes),
+    travel_mode: TRAVEL_MODES.has(row.travel_mode as Mode) ? row.travel_mode : null,
+    image_url: httpsOrNull(row.image_url),
+    image_attribution: row.image_url ? clean(row.image_attribution, 300) || null : null,
+    google_maps_url: httpsOrNull(row.google_maps_url, /^https:\/\/www\.google\.com\/maps\//),
+  };
+}
+
+/**
+ * Insertion groupée ; si le lot est refusé (contrainte, RLS…), nouvel essai ligne par ligne pour
+ * enregistrer tout ce qui peut l'être et remonter la cause exacte des refus.
+ */
+async function insertPlaces(userClient: SupabaseClient, rows: PlaceRow[], warnings: string[]): Promise<number> {
+  if (!rows.length) return 0;
+  const { data, error } = await userClient.from("places").upsert(rows, { onConflict: "trip_id,id", ignoreDuplicates: true }).select("id");
+  if (!error) return data?.length ?? 0;
+  console.error("Insertion groupée des lieux refusée", error);
+
+  let inserted = 0;
+  const failures: string[] = [];
+  for (const row of rows) {
+    const { data: one, error: rowError } = await userClient.from("places").upsert(row, { onConflict: "trip_id,id", ignoreDuplicates: true }).select("id");
+    if (rowError) failures.push(`${row.name} : ${rowError.message}`);
+    else inserted += one?.length ?? 0;
+  }
+  if (!inserted) {
+    throw new HttpError(500, `Impossible d'enregistrer les lieux : ${error.message}`, "PLACES_INSERT_FAILED", { failures: failures.slice(0, 5) });
+  }
+  if (failures.length) warnings.push(`${failures.length} lieu${failures.length > 1 ? "x" : ""} non enregistré${failures.length > 1 ? "s" : ""} (${failures.slice(0, 2).join(" ; ")}).`);
+  return inserted;
+}
+
+async function generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force, startedAt }: GenerationContext): Promise<Response> {
   const warnings: string[] = [];
+  const timeLeft = () => TIME_BUDGET_MS - (Date.now() - startedAt);
   const { city, country } = cityOf(trip);
   const coordinatePatch: Record<string, number> = {};
 
-  // Point d'ancrage : hébergement (géocodé si besoin), sinon destination.
-  let destination = toPoint(trip.destination_lat, trip.destination_lng);
-  if (!destination) {
-    destination = await geocode(String(trip.destination ?? "")).catch(() => null);
-    if (destination) Object.assign(coordinatePatch, { destination_lat: destination.lat, destination_lng: destination.lng });
-  }
-  let anchor: Point | null = null;
-  let anchorType: "accommodation" | "destination" = "destination";
-  if (trip.has_accommodation) {
-    anchor = toPoint(trip.accommodation_lat, trip.accommodation_lng);
-    if (!anchor && (trip.accommodation_address || trip.accommodation_name)) {
-      const query = [trip.accommodation_address || trip.accommodation_name, city].filter(Boolean).join(", ");
-      anchor = await geocode(query, destination).catch(() => null);
-      if (anchor) Object.assign(coordinatePatch, { accommodation_lat: anchor.lat, accommodation_lng: anchor.lng });
-      else warnings.push("L'adresse de l'hébergement n'a pas pu être située : recherche autour de la destination.");
-    }
-    if (anchor) anchorType = "accommodation";
-  }
-  anchor ??= destination;
+  // Point d'ancrage : hébergement (géocodé si besoin), sinon destination. Les deux géocodages
+  // éventuels partent en parallèle (chaque service public peut mettre plusieurs secondes).
+  const storedDestination = toPoint(trip.destination_lat, trip.destination_lng);
+  const storedAccommodation = trip.has_accommodation ? toPoint(trip.accommodation_lat, trip.accommodation_lng) : null;
+  const accommodationQuery = trip.has_accommodation && !storedAccommodation
+    ? [trip.accommodation_address || trip.accommodation_name, city].filter(Boolean).join(", ")
+    : "";
+  const [geocodedDestination, geocodedAccommodation] = await Promise.all([
+    storedDestination ? Promise.resolve(null) : geocode(String(trip.destination ?? "") || city, null, city),
+    accommodationQuery ? geocode(accommodationQuery, storedDestination) : Promise.resolve(null),
+  ]);
+  const destination = storedDestination ?? geocodedDestination;
+  if (!storedDestination && destination) Object.assign(coordinatePatch, { destination_lat: destination.lat, destination_lng: destination.lng });
+  if (geocodedAccommodation) Object.assign(coordinatePatch, { accommodation_lat: geocodedAccommodation.lat, accommodation_lng: geocodedAccommodation.lng });
+  if (accommodationQuery && !geocodedAccommodation) warnings.push("L'adresse de l'hébergement n'a pas pu être située : recherche autour du centre de la destination.");
+
+  const anchor: Point | null = storedAccommodation ?? geocodedAccommodation ?? destination;
+  const anchorType: "accommodation" | "destination" = storedAccommodation || geocodedAccommodation ? "accommodation" : "destination";
 
   const visualsPromise = !refreshVisuals && trip.hero_image_url && trip.banner_image_url
     ? Promise.resolve(null)
@@ -952,19 +1180,13 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
   let inserted = 0;
   let removed = 0;
   let usedAi = false;
+  let source: "openstreetmap" | "gemini" | null = null;
   let radius: number | null = null;
+  let found = 0;
 
   if (!anchor) {
-    warnings.push("La destination n'a pas pu être située : aucun lieu n'a été recherché.");
+    warnings.push(`« ${clean(trip.destination, 120) || "La destination"} » n'a pu être située par aucun service de géocodage : aucun lieu recherché. Vérifiez l'orthographe de la destination ou ajoutez l'adresse de l'hébergement.`);
   } else {
-    radius = resolveRadius(trip, mobility.primary, anchorType);
-    let candidates: Candidate[] = [];
-    try {
-      candidates = buildCandidates(await fetchOverpass(anchor, radius), anchor, radius, interests);
-    } catch (error) {
-      warnings.push(errorMessage(error));
-    }
-
     // Adresses déjà présentes : seules les suggestions automatiques non programmées sont remplaçables.
     // Par défaut, uniquement celles jamais modifiées ; en mode `force`, toutes celles sans note, photo
     // ni réservation ajoutée par le groupe. Les adresses saisies à la main ne sont jamais touchées.
@@ -981,31 +1203,86 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
     const kept = (existing ?? []).filter((row) => !replaceableIds.has(row.id));
     const keptIds = new Set(kept.map((row) => row.id));
     const keptNames = new Set(kept.map((row) => normalize(row.name)));
-    candidates = candidates.filter((candidate) => !keptIds.has(candidate.ref) && !keptNames.has(normalize(candidate.name)));
+    const isNew = (candidate: Candidate) => !keptIds.has(candidate.ref) && !keptNames.has(normalize(candidate.name));
 
-    const short = shortlist(candidates, SHORTLIST);
-    let enrichment: Map<string, Enrichment> | null = null;
-    const geminiKey = Deno.env.get("GEMINI_API_KEY");
-    if (short.length && geminiKey) {
+    // 1. OpenStreetMap, rayon élargi tant que la zone est trop pauvre.
+    const baseRadius = resolveRadius(trip, mobility.primary, anchorType);
+    const radii = [...new Set([baseRadius, Math.min(MAX_RADIUS_METERS, baseRadius * 2), MAX_RADIUS_METERS])].filter((value) => value >= baseRadius);
+    const overpassDeadline = Date.now() + Math.min(OVERPASS_BUDGET_MS + 20_000, timeLeft() - 45_000);
+    let candidates: Candidate[] = [];
+    let overpassError: string | null = null;
+    for (const attempt of radii) {
+      if (overpassDeadline - Date.now() < 8000) break;
       try {
-        enrichment = await enrichWithGemini(geminiKey, Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash", {
-          destination: [city, country].filter(Boolean).join(", "),
-          anchor: anchorType === "accommodation" ? "hébergement" : "centre de la destination",
-          dates: `${trip.start_date} → ${trip.end_date}`,
-          travelers: trip.travelers_count,
-          travel_style: travelStyle,
-          interests,
-          mobility: mobility.primary,
-        }, short, quotas);
-        usedAi = true;
+        const elements = await fetchOverpass(anchor, attempt, Math.min(overpassDeadline, Date.now() + OVERPASS_BUDGET_MS));
+        candidates = buildCandidates(elements, anchor, attempt, interests).filter(isNew);
+        radius = attempt;
+        overpassError = null;
       } catch (error) {
-        warnings.push(`Gemini indisponible, sélection automatique utilisée (${errorMessage(error)}).`);
+        overpassError = errorMessage(error);
+        // Instances hors service : inutile d'élargir. Les candidats d'un essai précédent restent valables.
+        break;
       }
+      if (candidates.length >= MIN_CANDIDATES) break;
+    }
+    if (overpassError && !candidates.length) warnings.push(overpassError);
+    if (radius && radius > baseRadius && candidates.length) warnings.push(`Peu d'adresses à proximité immédiate : recherche élargie à ${formatDistance(radius)}.`);
+    const searchRadius = radius ?? baseRadius;
+    radius = searchRadius;
+    if (candidates.length) source = "openstreetmap";
+
+    const geminiKey = Deno.env.get("GEMINI_API_KEY");
+    const geminiModel = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
+    const aiContext = {
+      destination: [city, country].filter(Boolean).join(", "),
+      anchor: anchorType === "accommodation" ? "hébergement" : "centre de la destination",
+      dates: `${trip.start_date} → ${trip.end_date}`,
+      travelers: trip.travelers_count,
+      travel_style: travelStyle,
+      interests,
+      mobility: mobility.primary,
+    };
+
+    let enrichment: Map<string, Enrichment> | null = null;
+    let short: Candidate[] = [];
+    if (candidates.length) {
+      // 2a. Sélection et enrichissement Gemini des candidats OpenStreetMap.
+      short = shortlist(candidates, SHORTLIST);
+      if (geminiKey && timeLeft() > 60_000) {
+        try {
+          enrichment = await enrichWithGemini(geminiKey, geminiModel, aiContext, short, quotas);
+          usedAi = true;
+        } catch (error) {
+          warnings.push(`Gemini indisponible, sélection automatique utilisée (${errorMessage(error)}).`);
+        }
+      }
+    } else if (geminiKey && timeLeft() > 50_000) {
+      // 2b. Repli : OpenStreetMap n'a rien donné, Gemini propose des lieux vérifiés par géocodage.
+      try {
+        const suggestion = await suggestWithGemini(geminiKey, geminiModel, aiContext, anchor, searchRadius, quotas, city);
+        short = suggestion.candidates.filter(isNew);
+        enrichment = suggestion.enrichment;
+        if (short.length) {
+          usedAi = true;
+          source = "gemini";
+          warnings.push("OpenStreetMap n'a rien renvoyé : lieux proposés par Gemini puis vérifiés par géocodage. Vérifiez horaires et prix sur place.");
+        } else {
+          warnings.push("Gemini n'a proposé aucun lieu localisable autour de l'ancrage.");
+        }
+      } catch (error) {
+        warnings.push(`Repli Gemini indisponible (${errorMessage(error)}).`);
+      }
+    } else if (!geminiKey && !candidates.length) {
+      warnings.push("Aucun repli possible : ajoutez le secret GEMINI_API_KEY pour proposer des lieux quand OpenStreetMap ne répond pas.");
     }
 
     const selected = selectPlaces(short, enrichment, quotas);
+    found = selected.length;
     if (selected.length) {
-      const [travel, images] = await Promise.all([computeTravel(anchor, selected, mobility), placeImages(selected)]);
+      const [travel, images] = await Promise.all([
+        computeTravel(anchor, selected, mobility),
+        timeLeft() > 25_000 ? placeImages(selected) : Promise.resolve(new Map<string, CommonsImage>()),
+      ]);
       const anchorLabel = anchorType === "accommodation" ? "l'hébergement" : "le centre";
       const rows = selected.map((candidate) => {
         const extra = enrichment?.get(candidate.ref);
@@ -1013,7 +1290,7 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
         const image = images.get(candidate.ref);
         const fee = (candidate.tags.fee ?? "").toLowerCase();
         const address = addressOf(candidate.tags);
-        return {
+        return sanitizeRow({
           trip_id: tripId,
           id: candidate.ref,
           user_id: userId,
@@ -1039,29 +1316,26 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
           distance_meters: route.meters,
           travel_duration_minutes: route.minutes,
           travel_mode: route.mode,
-          google_maps_url: googleMapsUrl(anchor!, candidate.point, route.mode),
+          google_maps_url: googleMapsUrl(anchor, candidate.point, route.mode),
           is_auto_generated: true,
-        };
-      });
+        });
+      }).filter((row): row is PlaceRow => row !== null);
 
       if (replaceable.length) {
         const { error } = await userClient.from("places").delete().eq("trip_id", tripId).eq("is_auto_generated", true).in("id", [...replaceableIds]);
         if (error) warnings.push(`Anciennes suggestions conservées (${error.message}).`);
         else removed = replaceable.length;
       }
-      const { data: written, error: insertError } = await userClient
-        .from("places")
-        .upsert(rows, { onConflict: "trip_id,id", ignoreDuplicates: true })
-        .select("id");
-      if (insertError) throw new HttpError(500, `Impossible d'enregistrer les lieux : ${insertError.message}`);
-      inserted = written?.length ?? 0;
+      inserted = await insertPlaces(userClient, rows, warnings);
+      if (!inserted && rows.length) warnings.push("Tous les lieux trouvés étaient déjà dans le carnet d'adresses.");
     } else if (!warnings.length) {
-      warnings.push("Aucun nouveau lieu trouvé dans ce rayon.");
+      warnings.push(`Aucun nouveau lieu trouvé dans un rayon de ${formatDistance(searchRadius)}.`);
     }
   }
 
   // Visuels et coordonnées manquantes : uniquement les colonnes vides, via la clé de service.
   let visualsUpdated = false;
+  let coordinatesUpdated = false;
   const visuals = await visualsPromise;
   const tripPatch: Record<string, unknown> = { ...coordinatePatch };
   if (visuals) {
@@ -1070,19 +1344,26 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
   }
   if (Object.keys(tripPatch).length) {
     const { error } = await serviceClient.from("trips").update(tripPatch).eq("id", tripId);
-    if (error) warnings.push(`Visuels non enregistrés (${error.message}).`);
-    else visualsUpdated = Boolean(visuals);
+    if (error) warnings.push(`Visuels ou coordonnées non enregistrés (${error.message}).`);
+    else {
+      visualsUpdated = Boolean(visuals) && ("hero_image_url" in tripPatch || "banner_image_url" in tripPatch);
+      coordinatesUpdated = Object.keys(coordinatePatch).length > 0;
+    }
   }
 
   return json({
     ok: true,
     anchor: anchorType,
+    anchorFound: Boolean(anchor),
     radiusMeters: radius,
+    source,
+    found,
     inserted,
     removed,
     forced: force,
     usedAi,
     visualsUpdated,
+    coordinatesUpdated,
     visualsSource: visuals?.source ?? null,
     warnings,
   });

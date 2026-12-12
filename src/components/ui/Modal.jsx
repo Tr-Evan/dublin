@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import Button from "./Button";
 import cn from "./cn";
 
@@ -115,7 +115,10 @@ export default function Modal({ open = true, onClose, title, eyebrow, descriptio
                   <h2 id={titleId} className="mt-2 text-xl font-semibold text-fg">{title}</h2>
                   {description && <p className="mt-1 text-sm text-muted">{description}</p>}
                 </div>
-                <Button type="button" variant="secondary" size="icon" icon={X} disabled={!dismissible} onClick={onClose} aria-label={closeLabel} />
+                {/* Panneau latéral = sous-vue d'un écran : bouton « Retour » explicite plutôt qu'une croix seule. */}
+                {placement === "side"
+                  ? <Button type="button" variant="secondary" size="sm" icon={ArrowLeft} iconPosition="start" disabled={!dismissible} onClick={onClose} title={closeLabel} className="shrink-0">Retour</Button>
+                  : <Button type="button" variant="secondary" size="icon" icon={X} disabled={!dismissible} onClick={onClose} aria-label={closeLabel} />}
               </div>
             )}
             {children}

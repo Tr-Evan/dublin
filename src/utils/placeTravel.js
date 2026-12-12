@@ -11,6 +11,39 @@ const MODES = {
   driving: { phrase: "en voiture", google: "driving", icon: CarFront },
 };
 
+// Mêmes hypothèses que l'Edge Function `generate-trip-plan` : détour, vitesse moyenne, temps fixe.
+const ESTIMATES = {
+  walking: { factor: 1.3, kmh: 4.8, overhead: 0 },
+  cycling: { factor: 1.25, kmh: 14, overhead: 2 },
+  driving: { factor: 1.4, kmh: 24, overhead: 5 },
+  transit: { factor: 1.35, kmh: 18, overhead: 8 },
+};
+
+/** Choix du mode de trajet dans Explorer : `auto` garde le trajet enregistré pour chaque lieu. */
+export const TRAVEL_MODE_OPTIONS = [
+  { value: "auto", label: "Mode du voyage" },
+  { value: "walking", label: "À pied" },
+  { value: "cycling", label: "À vélo" },
+  { value: "transit", label: "Transports" },
+  { value: "driving", label: "Voiture" },
+];
+
+function estimateFor(mode, { routeMeters, crowMeters }) {
+  const { factor, kmh, overhead } = ESTIMATES[mode];
+  // Distance d'itinéraire enregistrée (autre mode) ou vol d'oiseau corrigé du détour urbain.
+  const meters = routeMeters ?? (Number.isFinite(crowMeters) ? crowMeters * factor : null);
+  if (!Number.isFinite(meters)) return null;
+  const minutes = Math.max(1, Math.round(overhead + (meters / 1000 / kmh) * 60));
+  return {
+    minutes,
+    meters,
+    mode,
+    icon: MODES[mode].icon,
+    label: `≈ ${minutes} min ${MODES[mode].phrase} · ${formatDistance(meters)}`,
+    estimated: true,
+  };
+}
+
 /** Normalise un mode saisi (« marche », « Bus », « Luas »…) ou généré (`walking`…). */
 function resolveMode(value) {
   const mode = String(value ?? "").trim().toLocaleLowerCase("fr");
@@ -39,10 +72,22 @@ export function formatDistance(meters) {
  * Trajet depuis l'hébergement, du plus fiable au moins fiable :
  * itinéraire calculé à la génération, trajet saisi par les voyageurs, puis estimation à pied à vol d'oiseau.
  * Retourne `{ label: "11 min à pied · 850 m", minutes, meters, icon, estimated }` ou `null`.
+ * `preferredMode` (walking | cycling | transit | driving) : trajet recalculé pour ce mode s'il diffère
+ * de celui enregistré ; `auto` ou absent : trajet enregistré.
  */
-export function getTravelInfo(place, proximity) {
+export function getTravelInfo(place, proximity, preferredMode = "auto") {
   const crowMeters = typeof proximity === "object" && proximity ? proximity.meters : null;
   const routeMeters = Number.isFinite(place.distanceMeters) ? place.distanceMeters : null;
+
+  if (ESTIMATES[preferredMode]) {
+    const storedMode = resolveMode(place.travelMode || place.transportDetails?.mode);
+    const storedMatches = storedMode === preferredMode
+      && ((Number.isFinite(place.travelDurationMinutes) && place.travelDurationMinutes > 0) || Number.parseInt(place.transportDetails?.duration, 10) > 0);
+    if (!storedMatches) {
+      const estimate = estimateFor(preferredMode, { routeMeters, crowMeters });
+      if (estimate) return estimate;
+    }
+  }
 
   if (Number.isFinite(place.travelDurationMinutes) && place.travelDurationMinutes > 0) {
     const mode = resolveMode(place.travelMode) ?? "walking";
@@ -93,11 +138,14 @@ export function getTravelInfo(place, proximity) {
 
 const FREE_PATTERN = /^(gratuit|gratuite|free|entr[ée]e libre|acc[eè]s libre|0\s?(€|eur|euros?)?)$/i;
 
-/** Prix affiché : « Gratuit » explicite, sinon la fourchette, sinon le tarif renseigné. */
+/**
+ * Prix affiché, toujours présent : « Gratuit » explicite, sinon la fourchette, sinon le tarif
+ * renseigné, sinon « Prix non communiqué » (`unknown`).
+ */
 export function getPriceInfo(place) {
   const candidates = [place.priceRange, place.price].map((value) => String(value ?? "").trim()).filter(Boolean);
-  if (candidates.some((value) => FREE_PATTERN.test(value) || /^gratuit/i.test(value))) return { label: "Gratuit", free: true };
-  return candidates.length ? { label: candidates[0], free: false } : null;
+  if (candidates.some((value) => FREE_PATTERN.test(value) || /^gratuit/i.test(value) || /^(entr[ée]e|acc[eè]s) libre/i.test(value))) return { label: "Gratuit", free: true };
+  return candidates.length ? { label: candidates[0], free: false } : { label: "Prix non communiqué", free: false, unknown: true };
 }
 
 export function safeExternalUrl(value) {
@@ -114,17 +162,23 @@ const coordinateText = (point) => `${point.lat.toFixed(6)},${point.lng.toFixed(6
 
 /**
  * Itinéraire Google Maps : lien enregistré, sinon généré depuis les coordonnées (ou l'adresse),
- * en partant de l'hébergement quand il est connu.
+ * en partant de l'hébergement quand il est connu. `mode` (hors `auto`) impose le mode d'itinéraire.
  */
-export function getGoogleMapsUrl(place, { hotel, point } = {}) {
+export function getGoogleMapsUrl(place, { hotel, point, mode: preferredMode } = {}) {
+  const forcedMode = MODES[preferredMode] ? preferredMode : null;
   const saved = place.googleMapsUrl?.startsWith("https://www.google.com/maps/") && safeExternalUrl(place.googleMapsUrl);
-  if (saved) return saved;
+  if (saved) {
+    if (!forcedMode) return saved;
+    const url = new URL(saved);
+    url.searchParams.set("travelmode", MODES[forcedMode].google);
+    return url.href;
+  }
   const url = new URL("https://www.google.com/maps/dir/");
   url.searchParams.set("api", "1");
   if (hotel) url.searchParams.set("origin", coordinateText(hotel));
   const destination = point ?? (Number.isFinite(place.latitude) && Number.isFinite(place.longitude) ? { lat: place.latitude, lng: place.longitude } : null);
   url.searchParams.set("destination", destination ? coordinateText(destination) : [place.name, place.address].filter(Boolean).join(", ") || place.mapQuery || place.name);
-  const mode = resolveMode(place.travelMode || place.transportDetails?.mode);
+  const mode = forcedMode ?? resolveMode(place.travelMode || place.transportDetails?.mode);
   if (mode) url.searchParams.set("travelmode", MODES[mode].google);
   return url.href;
 }

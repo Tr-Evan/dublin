@@ -117,11 +117,13 @@ function PlaceMarker({ place, point, travel, price, hovered, selected, onHover, 
 }
 
 function SelectedPreview({ place, travel, price, mapsUrl, onOpen, onClose }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => setImageFailed(false), [place.imageUrl]);
   return (
     <div className="pointer-events-auto flex gap-3 rounded-3xl border border-line bg-elevated p-3 shadow-soft-lg">
       <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-surface">
-        {place.imageUrl
-          ? <img src={place.imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+        {place.imageUrl && !imageFailed
+          ? <img src={place.imageUrl} alt="" loading="lazy" onError={() => setImageFailed(true)} className="h-full w-full object-cover" />
           : <span className="grid h-full w-full place-items-center text-muted"><ImageOff size={18} aria-hidden="true" /></span>}
       </div>
       <div className="min-w-0 flex-1">
@@ -146,7 +148,7 @@ function SelectedPreview({ place, travel, price, mapsUrl, onOpen, onClose }) {
  * Carte des adresses centrée sur l'hébergement, reliée à la liste :
  * `hoveredId` / `selectedId` mettent un trait en valeur, `onHover` / `onSelect` remontent les interactions.
  */
-export default function PlaceMap({ places, coordinates, proximity, hotel, hotelName, hotelAddress, center, themeMode = "light", hoveredId = null, selectedId = null, onHover, onSelect, onOpen, className = "" }) {
+export default function PlaceMap({ places, coordinates, proximity, hotel, hotelName, hotelAddress, center, themeMode = "light", travelMode = "auto", emptyMessage = "", hoveredId = null, selectedId = null, onHover, onSelect, onOpen, className = "" }) {
   const [map, setMap] = useState(null);
   const dark = themeMode === "dark";
 
@@ -154,8 +156,8 @@ export default function PlaceMap({ places, coordinates, proximity, hotel, hotelN
     .filter((place) => coordinates.has(place.id))
     .map((place) => {
       const point = coordinates.get(place.id);
-      return { place, point, travel: getTravelInfo(place, proximity.get(place.id)), price: getPriceInfo(place) };
-    }), [places, coordinates, proximity]);
+      return { place, point, travel: getTravelInfo(place, proximity.get(place.id), travelMode), price: getPriceInfo(place) };
+    }), [places, coordinates, proximity, travelMode]);
 
   const restLineIds = useMemo(() => {
     if (!hotel) return new Set();
@@ -235,13 +237,19 @@ export default function PlaceMap({ places, coordinates, proximity, hotel, hotelN
         </Button>
       </div>
 
+      {!located.length && emptyMessage && (
+        <div role="status" className="pointer-events-none absolute inset-x-3 bottom-3 z-10 mx-auto max-w-md rounded-2xl border border-line bg-elevated/95 px-4 py-3 text-center text-xs leading-5 text-muted shadow-soft-sm">
+          {emptyMessage}
+        </div>
+      )}
+
       {selected && (
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 mx-auto max-w-md">
           <SelectedPreview
             place={selected.place}
             travel={selected.travel}
             price={selected.price}
-            mapsUrl={getGoogleMapsUrl(selected.place, { hotel, point: selected.point })}
+            mapsUrl={getGoogleMapsUrl(selected.place, { hotel, point: selected.point, mode: travelMode })}
             onOpen={() => onOpen(selected.place)}
             onClose={() => onSelect(null)}
           />

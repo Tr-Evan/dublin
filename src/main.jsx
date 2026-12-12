@@ -5,11 +5,12 @@ import "leaflet/dist/leaflet.css";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/fraunces";
 import App from "./App";
-import { applyInterfacePreferences } from "./styles/themeEngine";
+import { applyInterfacePreferences, initAccountTheme } from "./styles/themeEngine";
 import "./styles.css";
 
 registerSW({ immediate: true });
 applyInterfacePreferences();
+initAccountTheme();
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

@@ -211,7 +211,10 @@ create table if not exists public.trip_invitations (
 -- Add any missing canonical columns when resuming an interrupted installation.
 alter table public.profiles
   add column if not exists display_name text,
-  add column if not exists updated_at timestamptz not null default now();
+  add column if not exists updated_at timestamptz not null default now(),
+  -- Page « Mon compte » : photo de profil (bucket privé `avatars`) et préférences d'affichage.
+  add column if not exists avatar_path text,
+  add column if not exists preferences jsonb not null default '{}'::jsonb;
 
 alter table public.trips
   add column if not exists title text,
@@ -321,6 +324,11 @@ alter table public.places
   add column if not exists is_auto_generated boolean not null default false,
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
+
+-- Alias en lecture seule (colonnes générées) : `price` et `official_website` restent la source de vérité.
+alter table public.places
+  add column if not exists price_label text generated always as (nullif(btrim(price), '')) stored,
+  add column if not exists official_url text generated always as (nullif(btrim(official_website), '')) stored;
 
 alter table public.day_schedule
   add column if not exists id uuid default gen_random_uuid(),
@@ -587,6 +595,13 @@ begin
       and coalesce(char_length(image_attribution), 0) <= 300
     );
   end if;
+  if not exists (select 1 from pg_constraint where conname = 'profiles_account_check' and conrelid = 'public.profiles'::regclass) then
+    alter table public.profiles add constraint profiles_account_check check (
+      (display_name is null or char_length(btrim(display_name)) between 1 and 80)
+      and (avatar_path is null or (avatar_path like id::text || '/%' and char_length(avatar_path) <= 300))
+      and jsonb_typeof(preferences) = 'object'
+    ) not valid;
+  end if;
   if not exists (select 1 from pg_constraint where conname = 'trips_created_by_fkey' and conrelid = 'public.trips'::regclass) then
     alter table public.trips add constraint trips_created_by_fkey
       foreign key (created_by) references public.profiles (id) on delete set null;
@@ -787,6 +802,24 @@ as $$
       and m.user_id = (select auth.uid())
       and m.role = 'admin'
   );
+$$;
+
+-- Photo de profil visible par son propriétaire et par les membres d'un voyage en commun.
+create or replace function public.can_view_avatar(p_owner text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_owner = (select auth.uid())::text
+    or exists (
+      select 1
+      from public.trip_members as mine
+      join public.trip_members as theirs on theirs.trip_id = mine.trip_id
+      where mine.user_id = (select auth.uid())
+        and theirs.user_id::text = p_owner
+    );
 $$;
 
 create or replace function public.set_updated_at()
@@ -1016,6 +1049,8 @@ revoke all on function public.storage_path_trip_id(text) from public, anon;
 grant execute on function public.is_trip_member(uuid) to authenticated;
 grant execute on function public.can_write_trip(uuid) to authenticated;
 grant execute on function public.is_trip_owner(uuid) to authenticated;
+revoke all on function public.can_view_avatar(text) from public, anon;
+grant execute on function public.can_view_avatar(text) to authenticated;
 grant execute on function public.create_trip_invitation(uuid, text) to authenticated;
 grant execute on function public.list_trip_invitations(uuid) to authenticated;
 grant execute on function public.revoke_trip_invitation(uuid, uuid) to authenticated;
@@ -1252,7 +1287,7 @@ revoke all on public.profiles, public.trips, public.trip_members,
   public.places, public.day_schedule, public.departure_checklist
 from public, anon, authenticated;
 grant select on public.profiles to authenticated;
-grant update (display_name) on public.profiles to authenticated;
+grant update (display_name, avatar_path, preferences) on public.profiles to authenticated;
 grant select, insert, delete on public.trips to authenticated;
 revoke update (created_by) on public.trips from authenticated;
 grant update (title, destination, start_date, end_date, primary_color, theme_mode,
@@ -1270,7 +1305,8 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values
   ('place-covers', 'place-covers', false, 8388608, array['image/jpeg', 'image/png', 'image/webp']),
   ('journal-media', 'journal-media', false, 26214400, array['image/jpeg', 'image/png', 'image/webp']),
-  ('travel-documents', 'travel-documents', false, 15728640, array['image/jpeg', 'image/png', 'image/webp'])
+  ('travel-documents', 'travel-documents', false, 15728640, array['image/jpeg', 'image/png', 'image/webp']),
+  ('avatars', 'avatars', false, 2097152, array['image/jpeg', 'image/png', 'image/webp'])
 on conflict (id) do update
 set name = excluded.name,
     public = false,
@@ -1372,6 +1408,35 @@ for delete to authenticated using (
   bucket_id = 'travel-documents'
   and (select public.can_write_trip(public.storage_path_trip_id(name)))
   and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+);
+
+-- Avatars : `<user_id>/<fichier>`, écrits par leur propriétaire, lus par lui et ses co-voyageurs.
+drop policy if exists "Users read shared avatars" on storage.objects;
+create policy "Users read shared avatars" on storage.objects
+for select to authenticated using (
+  bucket_id = 'avatars'
+  and (select public.can_view_avatar(split_part(name, '/', 1)))
+);
+drop policy if exists "Users upload their avatar" on storage.objects;
+create policy "Users upload their avatar" on storage.objects
+for insert to authenticated with check (
+  bucket_id = 'avatars'
+  and split_part(name, '/', 1) = (select auth.uid())::text
+);
+drop policy if exists "Users update their avatar" on storage.objects;
+create policy "Users update their avatar" on storage.objects
+for update to authenticated using (
+  bucket_id = 'avatars'
+  and split_part(name, '/', 1) = (select auth.uid())::text
+) with check (
+  bucket_id = 'avatars'
+  and split_part(name, '/', 1) = (select auth.uid())::text
+);
+drop policy if exists "Users delete their avatar" on storage.objects;
+create policy "Users delete their avatar" on storage.objects
+for delete to authenticated using (
+  bucket_id = 'avatars'
+  and split_part(name, '/', 1) = (select auth.uid())::text
 );
 
 -- Realtime subscriptions are trip-filtered by the client and RLS-filtered here.

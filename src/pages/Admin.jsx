@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BedDouble, BookHeart, ChevronRight, Compass, FileLock2, ListChecks, LoaderCircle, LogIn, LogOut, Pencil, QrCode, Trash2, Users, Wallet } from "lucide-react";
+import { BedDouble, BookHeart, ChevronRight, Compass, FileLock2, ListChecks, LoaderCircle, LogIn, LogOut, Pencil, QrCode, Trash2, UserRound, Users, Wallet } from "lucide-react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAdminAuth } from "../auth/AdminAuth";
 import CreateTripModal from "../components/trips/CreateTripModal";
@@ -77,7 +77,10 @@ function Account() {
     <Card padding="lg" className="space-y-4">
       <div><h2 className="text-lg font-semibold text-fg">Votre compte</h2><p className="mt-1 break-all text-sm text-muted">Connecté avec {session.user.email}</p></div>
       {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
-      <Button type="button" variant="secondary" icon={LogOut} onClick={() => void logOut()}>Se déconnecter</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button as={Link} to="/account" icon={UserRound} iconPosition="start">Gérer mon compte</Button>
+        <Button type="button" variant="secondary" icon={LogOut} onClick={() => void logOut()}>Se déconnecter</Button>
+      </div>
     </Card>
   );
 }

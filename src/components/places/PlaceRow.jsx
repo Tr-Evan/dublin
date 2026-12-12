@@ -15,12 +15,12 @@ export const placeRowId = (id) => `place-row-${id}`;
  * Une adresse en vue éditoriale ; la fiche complète s'ouvre avec `onOpen`.
  * En vue carte (`compact`), le survol (`onHover`) et le clic (`onSelect`) pilotent la carte.
  */
-export default function PlaceRow({ place, activity, proximity, hotel = null, point = null, onOpen, compact = false, active = false, onHover, onSelect }) {
+export default function PlaceRow({ place, activity, proximity, hotel = null, point = null, travelMode = "auto", onOpen, compact = false, active = false, onHover, onSelect }) {
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => setImageFailed(false), [place.imageUrl]);
-  const travel = getTravelInfo(place, proximity);
+  const travel = getTravelInfo(place, proximity, travelMode);
   const price = getPriceInfo(place);
-  const mapsUrl = getGoogleMapsUrl(place, { hotel, point });
+  const mapsUrl = getGoogleMapsUrl(place, { hotel, point, mode: travelMode });
   const officialWebsite = safeExternalUrl(place.officialWebsite);
   const linked = Boolean(onHover || onSelect);
 
@@ -56,12 +56,10 @@ export default function PlaceRow({ place, activity, proximity, hotel = null, poi
         </h3>
         {place.description && <p className={cn("mt-1.5 text-sm leading-6 text-muted", compact ? "line-clamp-1" : "line-clamp-2")}>{place.description}</p>}
 
-        {(travel || price) && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            <TravelTag travel={travel} className="px-2.5 py-1" />
-            <PriceTag price={price} className="px-2.5 py-1" />
-          </div>
-        )}
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <TravelTag travel={travel} className="px-2.5 py-1" />
+          <PriceTag price={price} className="px-2.5 py-1" />
+        </div>
         {!compact && place.openingHours && <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-300"><Clock3 size={14} aria-hidden="true" className="shrink-0 text-primary" /><span className="truncate">{place.openingHours}</span></p>}
 
         <div className="mt-auto flex flex-wrap gap-2 pt-4">

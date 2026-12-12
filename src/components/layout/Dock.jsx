@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ChevronRight, Grid2x2, LogOut, Repeat } from "lucide-react";
+import { ChevronRight, Grid2x2, LogOut, Repeat, UserRound } from "lucide-react";
 import { useAdminAuth } from "../../auth/AdminAuth";
 import { useTrip } from "../../contexts/TripContext";
 import useSignOut from "../../hooks/useSignOut";
@@ -100,6 +100,9 @@ export default function Dock({ onSwitchTrip }) {
           <button type="button" className={rowClass} onClick={() => { setMoreOpen(false); onSwitchTrip(); }}>
             <MoreRow icon={Repeat} title="Changer de voyage" />
           </button>
+          {session && <Link to="/account" onClick={() => setMoreOpen(false)} className={rowClass}>
+            <MoreRow icon={UserRound} title="Mon compte" description="Photo, e-mail, mot de passe, affichage" />
+          </Link>}
           {session && <button type="button" className={rowClass} onClick={() => void logOut()}>
             <MoreRow icon={LogOut} title="Se déconnecter" description={session.user.email} />
           </button>}

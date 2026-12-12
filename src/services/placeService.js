@@ -32,8 +32,9 @@ async function fromRow(row) {
     description: row.description,
     address: row.address,
     openingHours: row.opening_hours,
-    price: row.price,
-    officialWebsite: row.official_website ?? "",
+    // `price_label` / `official_url` : alias générés en base (add_trip_auto_plan.sql), lus en repli.
+    price: row.price || row.price_label || "",
+    officialWebsite: row.official_website || row.official_url || "",
     bookingLink: row.booking_link ?? "",
     priceRange: row.price_range ?? "",
     transportDetails: parseTransportDetails(row.transport_details),

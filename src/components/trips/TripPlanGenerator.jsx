@@ -46,12 +46,17 @@ function errorHint(job, role) {
       : "Prévenez l'organisateur : la base de données du voyage doit être mise à jour.";
   }
   if (job.errorCode === "COOLDOWN") return "Une seule génération par minute et par voyage, pour ménager les services gratuits.";
+  if (job.errorCode === "PLACES_INSERT_FAILED") {
+    return role === "admin"
+      ? "Les lieux ont été trouvés mais refusés par la base : exécutez supabase/add_trip_auto_plan.sql dans le SQL Editor, puis réessayez."
+      : "Prévenez l'organisateur : la base de données du voyage doit être mise à jour.";
+  }
   return null;
 }
 
 function summary(result) {
   const parts = [];
-  if (result.inserted > 0) parts.push(`${result.inserted} lieu${result.inserted > 1 ? "x" : ""} ajouté${result.inserted > 1 ? "s" : ""} autour de ${result.anchor === "accommodation" ? "l'hébergement" : "la destination"}`);
+  if (result.inserted > 0) parts.push(`${result.inserted} lieu${result.inserted > 1 ? "x" : ""} ajouté${result.inserted > 1 ? "s" : ""} autour de ${result.anchor === "accommodation" ? "l'hébergement" : "la destination"}${result.source === "gemini" ? " (proposés par l'IA)" : ""}`);
   else parts.push("Aucun nouveau lieu ajouté");
   if (result.removed > 0) parts.push(`${result.removed} ancienne${result.removed > 1 ? "s" : ""} suggestion${result.removed > 1 ? "s" : ""} remplacée${result.removed > 1 ? "s" : ""}`);
   if (result.visualsUpdated) parts.push("visuels du voyage mis à jour");
@@ -72,7 +77,8 @@ export default function TripPlanStatus({ hasSuggestions = false, className = "" 
   useEffect(() => {
     if (job?.status !== "done" || handledJob.current === job.finishedAt) return;
     handledJob.current = job.finishedAt;
-    if (job.result?.visualsUpdated) void refresh({ silent: true });
+    // Visuels ou coordonnées (hébergement géocodé) : le voyage est rechargé pour centrer la carte.
+    if (job.result?.visualsUpdated || job.result?.coordinatesUpdated) void refresh({ silent: true });
   }, [job, refresh]);
 
   if (!job) return null;
@@ -94,21 +100,24 @@ export default function TripPlanStatus({ hasSuggestions = false, className = "" 
   }
 
   const failed = job.status === "error";
+  // Réponse « ok » sans aucun lieu : signalé comme avertissement, avec la cause (warnings).
+  const empty = !failed && !(job.result?.inserted > 0) && !(job.result?.removed > 0);
   const warnings = job.result?.warnings ?? [];
   const hint = failed ? errorHint(job, role) : null;
   const canRegenerate = canContribute(role) && (hasSuggestions || job.result?.inserted > 0);
   return (
-    <div role={failed ? "alert" : "status"} className={cn("flex items-start gap-3 rounded-2xl border p-4 text-sm leading-6", failed ? "border-transparent bg-[var(--color-danger-soft)] text-rose-200" : "border-line bg-surface text-slate-300", className)}>
-      {failed ? <TriangleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0" /> : <CheckCircle2 size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />}
+    <div role={failed || empty ? "alert" : "status"} className={cn("flex items-start gap-3 rounded-2xl border p-4 text-sm leading-6", failed ? "border-transparent bg-[var(--color-danger-soft)] text-rose-200" : empty ? "border-transparent bg-[var(--color-warning-soft)] text-[color:var(--color-warning-text)]" : "border-line bg-surface text-slate-300", className)}>
+      {failed || empty ? <TriangleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0" /> : <CheckCircle2 size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />}
       <div className="min-w-0 flex-1">
         <p className="font-semibold text-fg">{failed ? "La génération des suggestions a échoué." : summary(job.result)}</p>
+        {empty && !warnings.length && <p className="mt-0.5 text-xs">Aucune cause précise n'a été renvoyée : vérifiez la destination et l'adresse de l'hébergement, puis réessayez.</p>}
         {failed && <p className="mt-0.5 break-words">{job.error}</p>}
         {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
         {!failed && !job.result?.usedAi && job.result?.inserted > 0 && <p className="mt-0.5 text-xs text-muted">Sélection automatique (sans IA) : descriptions et prix restent sommaires.</p>}
         {warnings.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
         <div className="mt-2 flex flex-wrap gap-2">
           {!failed && !onExplore && job.result?.inserted > 0 && <Button as={Link} to={explorePath} size="sm" variant="soft" icon={ArrowUpRight}>Voir les lieux</Button>}
-          {failed && canContribute(role) && <Button type="button" size="sm" variant="secondary" icon={RefreshCw} iconPosition="start" onClick={() => void start(job.options)}>Réessayer</Button>}
+          {(failed || empty) && canContribute(role) && <Button type="button" size="sm" variant="secondary" icon={RefreshCw} iconPosition="start" onClick={() => void start(job.options)}>Réessayer</Button>}
           {!failed && canRegenerate && <Button type="button" size="sm" variant="secondary" icon={RefreshCw} iconPosition="start" onClick={() => void start({ force: true })}>Régénérer les suggestions</Button>}
         </div>
       </div>

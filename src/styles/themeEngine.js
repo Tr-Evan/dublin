@@ -8,21 +8,72 @@ const DENSITIES = ["comfortable", "compact"];
 const RADII = ["sharp", "default", "round"];
 const DEFAULT_PREFERENCES = { density: "comfortable", radius: "default" };
 
+// Thème des écrans hors voyage (« Mon compte ») ; dans un voyage, le thème du voyage prévaut.
+const ACCOUNT_THEME_KEY = "heyhans:account-theme";
+export const ACCOUNT_THEMES = ["light", "dark", "system"];
+let activeTripThemes = 0;
+let systemQuery = null;
+
+export function getAccountTheme() {
+  try {
+    const value = window.localStorage.getItem(ACCOUNT_THEME_KEY);
+    return ACCOUNT_THEMES.includes(value) ? value : "light";
+  } catch {
+    return "light";
+  }
+}
+
+function resolveAccountTheme(value) {
+  if (value !== "system") return value;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function paintAccountTheme() {
+  if (activeTripThemes > 0) return;
+  const mode = resolveAccountTheme(getAccountTheme());
+  const root = document.documentElement;
+  if (mode === "dark") root.dataset.tripTheme = "dark";
+  else delete root.dataset.tripTheme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = THEME_CHROME_COLORS[mode] ?? THEME_CHROME_COLORS.light;
+}
+
+/** Applique le thème du compte au démarrage et suit le réglage système (mode « system »). */
+export function initAccountTheme() {
+  paintAccountTheme();
+  if (!systemQuery && window.matchMedia) {
+    systemQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    systemQuery.addEventListener?.("change", () => { if (getAccountTheme() === "system") paintAccountTheme(); });
+  }
+}
+
+export function setAccountTheme(value) {
+  const next = ACCOUNT_THEMES.includes(value) ? value : "light";
+  try {
+    window.localStorage.setItem(ACCOUNT_THEME_KEY, next);
+  } catch (storageError) {
+    console.warn("Thème du compte non enregistré.", storageError);
+  }
+  paintAccountTheme();
+  return next;
+}
+
 /** Applique le thème d'un voyage à tout le document (portails inclus) et retourne la remise à zéro. */
 export function applyDocumentTheme(primaryColor, themeMode = DEFAULT_THEME_MODE) {
   const root = document.documentElement;
   const style = getTripThemeStyle(primaryColor, themeMode);
   const meta = document.querySelector('meta[name="theme-color"]');
-  const previousChromeColor = meta?.content;
 
+  activeTripThemes += 1;
   root.dataset.tripTheme = themeMode;
   Object.entries(style).forEach(([name, value]) => root.style.setProperty(name, value));
   if (meta) meta.content = THEME_CHROME_COLORS[themeMode] ?? THEME_CHROME_COLORS.light;
 
   return () => {
-    delete root.dataset.tripTheme;
+    activeTripThemes = Math.max(0, activeTripThemes - 1);
     Object.keys(style).forEach((name) => root.style.removeProperty(name));
-    if (meta) meta.content = previousChromeColor;
+    // Retour hors voyage : le thème du compte reprend la main.
+    paintAccountTheme();
   };
 }
 

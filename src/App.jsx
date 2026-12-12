@@ -5,6 +5,7 @@ import { LoaderCircle } from "lucide-react";
 import { AdminAuthProvider, useAdminAuth } from "./auth/AdminAuth";
 import { LocationSharingProvider } from "./auth/LocationSharing";
 import { useTrip } from "./contexts/TripContext";
+import BackBar from "./components/layout/BackBar";
 import Header from "./components/layout/Header";
 import CommandPalette from "./components/layout/CommandPalette";
 import Dock from "./components/layout/Dock";
@@ -26,6 +27,7 @@ const Visites = lazy(() => import("./pages/Visites"));
 const Food = lazy(() => import("./pages/Food"));
 const Pubs = lazy(() => import("./pages/Pubs"));
 const DocumentVault = lazy(() => import("./components/documents/DocumentVault"));
+const Account = lazy(() => import("./pages/Account"));
 
 function RouteLoader() {
   return (
@@ -79,6 +81,7 @@ function AppShell({ children }) {
       <Header onOpenPalette={setPaletteMode} />
       <main className="mx-auto max-w-7xl px-5 pb-10 pt-8 sm:px-8 sm:pt-10 md:px-10 md:pt-12">
         <motion.div key={location.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: "easeOut" }}>
+          <BackBar />
           <Suspense fallback={<RouteLoader />}>{children}</Suspense>
         </motion.div>
       </main>
@@ -127,6 +130,8 @@ function AppContent() {
       <Route path="/join/:token" element={<AppShell><JoinTrip /></AppShell>} />
       <Route path="/trip/:tripId/*" element={<TripRouteLayout />} />
       <Route path="/admin" element={<AppShell><Admin /></AppShell>} />
+      <Route path="/account" element={<AppShell><Account /></AppShell>} />
+      <Route path="/profile" element={<Navigate to="/account" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

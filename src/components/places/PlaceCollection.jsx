@@ -8,7 +8,6 @@ import usePlaces from "../../hooks/usePlaces";
 import useSchedule from "../../hooks/useSchedule";
 import { canContribute } from "../../utils/roles";
 import Alert from "../ui/Alert";
-import BackToExplore from "../ui/BackToExplore";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
 import PlaceCard from "../ui/PlaceCard";
@@ -31,10 +30,8 @@ export default function PlaceCollection({ kind, heading, loadingLabel, emptyLabe
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <BackToExplore />
-        {canWrite && addButton}
-      </div>
+      {/* Le retour vers Explorer est assuré par la barre « Retour » commune (BackBar). */}
+      {canWrite && <div className="flex justify-end">{addButton}</div>}
       {heading}
       {(error || actions.error) && <Alert tone="error">{actions.error || error}</Alert>}
       {loading && !places.length && (

@@ -1,8 +1,10 @@
-import { ChevronsUpDown, Compass, LogIn, Search, Settings } from "lucide-react";
+import { ChevronsUpDown, Compass, LogIn, Search } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { useAdminAuth } from "../../auth/AdminAuth";
 import { useTrip } from "../../contexts/TripContext";
+import useMyProfile, { displayNameOf } from "../../hooks/useMyProfile";
 import { ROLE_LABELS, ROLE_TONES } from "../../utils/roles";
+import Avatar from "../ui/Avatar";
 import Badge from "../ui/Badge";
 import Button from "../ui/Button";
 
@@ -16,6 +18,7 @@ export default function Header({ onOpenPalette }) {
   const { tripId } = useParams();
   const tripContext = useTrip();
   const { session } = useAdminAuth();
+  const { profile, avatarUrl } = useMyProfile();
   const trip = tripContext?.trip;
   const role = tripContext?.role;
   const subtitle = trip
@@ -63,11 +66,13 @@ export default function Header({ onOpenPalette }) {
             <kbd className="hidden rounded-md border border-line bg-surface px-1.5 py-0.5 font-sans text-[10px] font-semibold md:inline">{isMac ? "⌘K" : "Ctrl K"}</kbd>
           </button>
         )}
-        {!tripId && (session ? (
-          <Button as={Link} to="/admin" variant="secondary" size="icon" icon={Settings} aria-label="Compte et connexion" title="Compte et connexion" />
-        ) : (
+        {session ? (
+          <Link to="/account" aria-label="Mon compte" title="Mon compte" className="shrink-0 rounded-full transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/25">
+            <Avatar src={avatarUrl} name={displayNameOf(profile, session.user)} size="md" />
+          </Link>
+        ) : !tripId && (
           <Button as={Link} to="/admin" variant="secondary" icon={LogIn} iconPosition="start">Se connecter</Button>
-        ))}
+        )}
       </div>
     </header>
   );
