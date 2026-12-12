@@ -1,0 +1,119 @@
+/*
+ * HeyHans · Design tokens (Warm Minimalist SaaS)
+ * Les canaux RGB sont la source de vérité : ils alimentent Tailwind (`/<alpha>`)
+ * et les couleurs composées ci-dessous.
+ */
+
+:root,
+[data-trip-theme="light"] {
+  color-scheme: light;
+
+  --color-background-rgb: 250 248 245; /* Warm Off-White #FAF8F5 */
+  --color-surface-rgb: 242 239 233; /* Soft Sand #F2EFE9 */
+  --color-elevated-rgb: 255 255 255;
+  --color-text-primary-rgb: 30 36 48; /* Deep Navy #1E2430 */
+  --color-text-secondary-rgb: 67 75 90;
+  --color-muted-rgb: 95 102 117;
+  --color-muted-strong-rgb: 74 82 98;
+  --color-line-rgb: 30 36 48;
+  --line-alpha: 0.09;
+  --line-strong-alpha: 0.18;
+
+  --color-sage-rgb: 107 142 120; /* #6B8E78 */
+  --color-sage-text-rgb: 66 97 77;
+  --color-ocean-rgb: 91 124 153; /* Muted Blue #5B7C99 */
+  --color-ocean-text-rgb: 62 91 117;
+  --color-terracotta-rgb: 217 119 87; /* #D97757 */
+  --color-terracotta-text-rgb: 154 68 39;
+
+  --color-danger-text: #b3261e;
+  --color-success-text: #2f6b4a;
+  --color-warning-text: #8a4b12;
+  --color-danger-soft: rgb(179 38 30 / 0.07);
+  --color-success-soft: rgb(47 107 74 / 0.09);
+  --color-warning-soft: rgb(180 108 20 / 0.1);
+  --color-overlay: rgb(30 36 48 / 0.42);
+
+  --shadow-sm: 0 1px 2px rgb(30 36 48 / 0.04), 0 2px 10px -2px rgb(30 36 48 / 0.05);
+  --shadow-md: 0 2px 4px rgb(30 36 48 / 0.04), 0 14px 34px -12px rgb(30 36 48 / 0.14);
+  --shadow-lg: 0 8px 16px rgb(30 36 48 / 0.06), 0 30px 70px -20px rgb(30 36 48 / 0.28);
+}
+
+[data-trip-theme="dark"] {
+  color-scheme: dark;
+
+  --color-background-rgb: 18 19 22; /* #121316 */
+  --color-surface-rgb: 27 29 34; /* #1B1D22 */
+  --color-elevated-rgb: 34 37 43; /* #22252B */
+  --color-text-primary-rgb: 243 241 237; /* #F3F1ED */
+  --color-text-secondary-rgb: 207 203 196;
+  --color-muted-rgb: 157 154 149;
+  --color-muted-strong-rgb: 185 181 174;
+  --color-line-rgb: 243 241 237;
+  --line-alpha: 0.09;
+  --line-strong-alpha: 0.18;
+
+  --color-sage-rgb: 125 163 138;
+  --color-sage-text-rgb: 160 196 172;
+  --color-ocean-rgb: 116 148 176;
+  --color-ocean-text-rgb: 157 189 216;
+  --color-terracotta-rgb: 224 135 103;
+  --color-terracotta-text-rgb: 236 163 134;
+
+  --color-danger-text: #f4a9a0;
+  --color-success-text: #9fd4b4;
+  --color-warning-text: #f2cd8f;
+  --color-danger-soft: rgb(244 169 160 / 0.1);
+  --color-success-soft: rgb(159 212 180 / 0.1);
+  --color-warning-soft: rgb(242 205 143 / 0.1);
+  --color-overlay: rgb(6 7 9 / 0.72);
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.28);
+  --shadow-md: 0 14px 34px -14px rgb(0 0 0 / 0.55);
+  --shadow-lg: 0 30px 70px -20px rgb(0 0 0 / 0.72);
+}
+
+/* Accent par défaut (hors voyage). `TripContext` le remplace par la couleur du voyage. */
+:root {
+  --color-primary-rgb: 79 115 96;
+  --color-primary-text-rgb: 63 94 77;
+  --color-primary-foreground-rgb: 255 255 255;
+
+  --radius-scale: 1;
+  --control-height: 2.75rem;
+  --control-padding-x: 1rem;
+  --card-padding: 1.25rem;
+  --card-padding-lg: 1.75rem;
+
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/*
+ * Couleurs composées : déclarées sur chaque portée de thème pour être recalculées
+ * avec l'accent et le mode de la portée (et non héritées depuis :root).
+ */
+:root,
+[data-trip-theme] {
+  --color-background: rgb(var(--color-background-rgb));
+  --color-surface: rgb(var(--color-surface-rgb));
+  --color-elevated: rgb(var(--color-elevated-rgb));
+  --color-text-primary: rgb(var(--color-text-primary-rgb));
+  --color-text-secondary: rgb(var(--color-text-secondary-rgb));
+  --color-muted: rgb(var(--color-muted-rgb));
+  --color-border: rgb(var(--color-line-rgb) / var(--line-alpha));
+  --color-border-strong: rgb(var(--color-line-rgb) / var(--line-strong-alpha));
+  --color-primary: rgb(var(--color-primary-rgb));
+  --color-primary-soft: rgb(var(--color-primary-rgb) / 0.12);
+  --color-primary-border: rgb(var(--color-primary-rgb) / 0.32);
+}
+
+/* Préférences d'interface (voir `themeEngine.js`). */
+[data-density="compact"] {
+  --control-height: 2.375rem;
+  --control-padding-x: 0.75rem;
+  --card-padding: 0.875rem;
+  --card-padding-lg: 1.25rem;
+}
+
+[data-radius="sharp"] { --radius-scale: 0.5; }
+[data-radius="round"] { --radius-scale: 1.3; }

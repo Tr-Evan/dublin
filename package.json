@@ -9,8 +9,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@supabase/supabase-js": "^2.109.0",
     "browser-image-compression": "^2.0.2",
+    "d3-geo": "^3.1.2",
     "framer-motion": "^11.15.0",
     "idb": "^8.0.3",
     "leaflet": "^1.9.4",
@@ -19,7 +22,10 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-leaflet": "^4.2.1",
-    "react-router-dom": "^7.18.4"
+    "react-router-dom": "^7.18.4",
+    "three": "^0.187.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",

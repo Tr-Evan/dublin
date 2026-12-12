@@ -1,0 +1,25 @@
+@layer base {
+  :root {
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * { box-sizing: border-box; }
+  html { min-width: 320px; scroll-behavior: smooth; background: var(--color-background); }
+  body { min-width: 320px; min-height: 100vh; margin: 0; background: var(--color-background); color: var(--color-text-primary); }
+  h1, h2 { font-family: "Fraunces Variable", Georgia, "Times New Roman", serif; font-optical-sizing: auto; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  ::selection { background: rgb(var(--color-primary-rgb) / 0.25); color: var(--color-text-primary); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

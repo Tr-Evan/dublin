@@ -44,18 +44,36 @@ function GalleryImage({ src, alt, className }) {
   return <img src={src} alt={alt} loading="lazy" onError={() => setUnavailable(true)} className={className} />;
 }
 
-export default function ImageGallery({ images = [], label = "Souvenir", className = "h-40" }) {
+// Mosaïque éditoriale (grille 4 × 2) : cases de chaque photo selon leur nombre.
+const mosaicCells = {
+  1: ["col-span-4 row-span-2"],
+  2: ["col-span-2 row-span-2", "col-span-2 row-span-2"],
+  3: ["col-span-2 row-span-2", "col-span-2", "col-span-2"],
+  4: ["col-span-2 row-span-2", "col-span-2", "", ""],
+  5: ["col-span-2 row-span-2", "", "", "", ""],
+};
+
+export default function ImageGallery({ images = [], label = "Souvenir", className = "h-40", variant = "grid" }) {
   const [lightboxIndex, setLightboxIndex] = useState(null);
   const validImages = images.filter(Boolean);
   if (!validImages.length) return null;
 
+  const mosaic = variant === "mosaic";
+  const visible = validImages.slice(0, mosaic ? 5 : 4);
+  const gridClass = mosaic
+    ? "grid aspect-[4/3] grid-cols-4 grid-rows-2 gap-1.5 overflow-hidden rounded-3xl sm:aspect-[16/9]"
+    : `grid grid-cols-2 gap-2 ${validImages.length === 1 ? "grid-cols-1" : ""}`;
+  const cellClass = (index) => mosaic
+    ? `min-h-0 min-w-0 ${mosaicCells[visible.length][index]}`
+    : `rounded-2xl ${className} ${validImages.length === 3 && index === 0 ? "row-span-2 h-full" : ""}`;
+
   return (
     <>
-      <div className={`grid grid-cols-2 gap-2 ${validImages.length === 1 ? "grid-cols-1" : ""}`}>
-        {validImages.slice(0, 4).map((image, index) => (
-          <button key={`${image}-${index}`} type="button" onClick={() => setLightboxIndex(index)} aria-label={`Agrandir la photo ${index + 1} : ${label}`} className={`group relative overflow-hidden rounded-2xl bg-black/20 ${className} ${validImages.length === 3 && index === 0 ? "row-span-2 h-full" : ""}`}>
+      <div className={gridClass}>
+        {visible.map((image, index) => (
+          <button key={`${image}-${index}`} type="button" onClick={() => setLightboxIndex(index)} aria-label={`Agrandir la photo ${index + 1} : ${label}`} className={`group relative overflow-hidden bg-black/20 ${cellClass(index)}`}>
             <GalleryImage src={image} alt={`${label} · photo ${index + 1}`} className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
-            {index === 3 && validImages.length > 4 && <span className="absolute inset-0 grid place-items-center bg-black/60 text-lg font-semibold text-on-dark">+{validImages.length - 4}</span>}
+            {index === visible.length - 1 && validImages.length > visible.length && <span className="absolute inset-0 grid place-items-center bg-black/60 text-lg font-semibold text-on-dark">+{validImages.length - visible.length}</span>}
           </button>
         ))}
       </div>

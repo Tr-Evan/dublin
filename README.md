@@ -39,7 +39,7 @@ Pour ne pas perdre de données hors ligne lors de la mise à jour, les identifia
    VITE_SUPABASE_ANON_KEY=VOTRE_CLE_PUBLISHABLE_OU_ANON
    ```
 
-6. Redémarrez `npm run dev`, créez un voyage depuis le tableau de bord et ouvrez son administration. Les nouveaux voyages commencent en thème clair avec l’accent indigo `#6366f1`; chaque administrateur peut ensuite choisir un thème clair/sombre et une couleur d’accent propres au voyage. Les lieux se gèrent dans le voyage actif ; aucune liste préchargée n'est associée à une destination.
+6. Redémarrez `npm run dev`, créez un voyage depuis le tableau de bord et ouvrez-le. Les nouveaux voyages commencent en thème clair avec l’accent sauge `#4f7360`; chaque administrateur peut ensuite choisir un thème clair/sombre et une couleur d’accent propres au voyage. Les lieux se gèrent dans le voyage actif ; aucune liste préchargée n'est associée à une destination.
 
 Les tables métier sont scellées par `trip_id` et protégées par RLS : les membres peuvent lire leur voyage, seuls `admin`/`traveler` peuvent écrire, et seuls les `admin` peuvent modifier ou supprimer le voyage et gérer ses membres. Les auteurs et payeurs doivent être le compte connecté. Le rôle `relative` est strictement en lecture seule : il peut consulter le voyage, le journal et les positions approximatives, mais pas les dépenses ni les documents privés. Les tables `journal_posts`, `expenses`, `locations`, `documents`, `places`, `day_schedule` et `departure_checklist` constituent le contrat utilisé par le frontend. Les anciennes migrations ont été déplacées dans [`supabase/legacy-migrations/`](./supabase/legacy-migrations/) à titre d'archive : ne les exécutez pas sur un nouveau projet. Les buckets `place-covers`, `journal-media` et `travel-documents` sont privés ; les chemins commencent par `<trip_id>/<user_id>/...`. Les photos sont fournies par URL signée et les documents ne sont jamais publiés publiquement. Les téléversements photo sont réencodés en JPEG pour retirer les métadonnées EXIF.
 
@@ -53,7 +53,7 @@ Les billets importés dans les emplacements du compte sont automatiquement copi�
 
 La PWA précache l'interface et les tuiles cartographiques déjà consultées. Les images privées sont fournies par URL signée ; les documents restent disponibles hors ligne uniquement après leur enregistrement explicite dans le coffre-fort.
 
-Les souvenirs du journal peuvent être rédigés hors ligne depuis l'espace admin. Le texte et les images déjà compressées sont conservés dans IndexedDB sur l'appareil, puis envoyés automatiquement au retour du réseau, tant qu'une session administrateur valide est disponible.
+Les souvenirs du journal peuvent être rédigés hors ligne depuis le Carnet. Le texte et les images déjà compressées sont conservés dans IndexedDB sur l'appareil, puis envoyés automatiquement au retour du réseau, tant qu'une session valide (administrateur ou voyageur) est disponible.
 
 ## 4. Checklist et météo
 
@@ -63,15 +63,15 @@ La page `/trip/:tripId/budget` est consultable par les membres. Les rôles `admi
 
 Le tableau de bord géocode la destination du voyage actif et récupère la météo actuelle et les prévisions sur sept jours auprès d'Open-Meteo, sans clé API. La dernière réponse est conservée par destination dans le navigateur pour fournir un affichage de secours lorsque le réseau est indisponible.
 
-## 5. Espace famille, journal et géolocalisation
+## 5. Carnet & Proches : journal de bord et position en direct
 
-Les routes `/trip/:tripId/family` et `/trip/:tripId/map` sont réservées aux membres du voyage. Depuis l'onglet **Journal Famille** de l'administration, les administrateurs peuvent publier un message daté avec plusieurs photos dans `journal_posts`. Les fichiers sont dans le bucket privé `journal-media` et les abonnements Realtime sont filtrés par `trip_id`.
+Les routes `/trip/:tripId/family` (Journal de bord) et `/trip/:tripId/map` (Carte & Position en direct) sont réservées aux membres du voyage. Depuis le Journal de bord, les administrateurs et voyageurs peuvent publier un message daté avec plusieurs photos dans `journal_posts`. Les fichiers sont dans le bucket privé `journal-media` et les abonnements Realtime sont filtrés par `trip_id`.
 
-La position est **désactivée par défaut**, et le navigateur ne demande le GPS qu'après le clic explicite sur **Activer mon partage**. Un administrateur ou co-voyageur connecté peut publier uniquement sa propre position dans `locations`; la clé unique est `(trip_id, user_id)`. Les positions approximatives sont visibles aux membres authentifiés du voyage, y compris les proches invités, et arrondies au millième de degré (environ 100 m). **Arrêter le suivi GPS** conserve la dernière position ; **Effacer ma position visible** supprime sa ligne. Le badge indique **En direct** pendant moins de cinq minutes après la dernière mise à jour, puis affiche l'heure de la dernière position connue.
+La position est **désactivée par défaut**, et le navigateur ne demande le GPS qu'après le clic explicite sur **Activer mon partage**. Un administrateur ou co-voyageur connecté peut publier uniquement sa propre position dans `locations`; la clé unique est `(trip_id, user_id)`. Les positions approximatives sont visibles aux membres authentifiés du voyage, y compris les proches invités, et arrondies au millième de degré (environ 100 m). **Mettre en pause** conserve la dernière position ; **Effacer ma position** supprime sa ligne. Le badge indique **En direct** pendant moins de cinq minutes après la dernière mise à jour, puis affiche l'heure de la dernière position connue.
 
 Le compositeur du journal conserve le texte du brouillon dans `sessionStorage` et les photos sélectionnées dans IndexedDB sur l'appareil, afin de les restaurer au retour du sélecteur photo mobile. Les images du journal acceptées sont JPEG, PNG et WebP, jusqu'à 25 Mo chacune avant compression ; HEIC/HEIF n'est pas annoncé comme pris en charge.
 
-Le suivi fonctionne tant que la page famille reste ouverte et que le système autorise la géolocalisation. iOS/Android peuvent interrompre un onglet placé en arrière-plan ; rouvrir la page du voyage permet de reprendre le partage. Les visites du programme ne sont affichées qu'après que vous leur avez attribué une date dans l'administration.
+Le suivi fonctionne tant que l'application reste ouverte et que le système autorise la géolocalisation. iOS/Android peuvent interrompre un onglet placé en arrière-plan ; rouvrir la page du voyage permet de reprendre le partage. Les visites du programme ne sont affichées qu'après que vous leur avez attribué une date depuis Visites, Tables ou Sorties.
 
 ## 6. Déployer gratuitement sur Vercel
 
@@ -86,9 +86,13 @@ Importez le dépôt dans Vercel, puis définissez :
 
 Redéployez après avoir ajouté ou changé une variable. La règle dans [`vercel.json`](./vercel.json) réécrit les routes React vers la page de l'application. Dans Supabase Authentication, ajoutez aussi l'URL de production à **Site URL** et **Redirect URLs**. La géolocalisation du navigateur requiert HTTPS (fourni sur Vercel).
 
-## Administration
+## Navigation et rôles
 
-L'administration d'un voyage se trouve sur `/trip/:tripId/admin` et est réservée à ses administrateurs. L'onglet actif est mémorisé dans le stockage local du navigateur afin de rester sélectionné après le retour du sélecteur de fichiers mobile. La gestion du coffre-fort affiche la liste des documents et permet leur suppression. Les zones photo permettent la sélection multiple ou le glisser-déposer. Dans les pages du voyage, les galeries ouvrent une lightbox navigable au clavier (Échap, flèches gauche/droite). Les routes de page sont chargées à la demande ; l'interface et les chunks générés sont précachés par le service worker.
+Dans un voyage, un dock flottant mène à **Aperçu**, **Explorer**, **Carnet & Proches** et **Budget** (masqué pour les proches). Le menu **Plus** donne accès au coffre-fort, à la checklist, et pour l'organisateur aux invitations et aux paramètres. `Ctrl/Cmd + K`, ou le bouton de recherche de l'en-tête, saute vers une section ou un autre voyage. La liste des destinations est définie dans `src/components/layout/destinations.js`.
+
+L'ajout et l'édition se font dans chaque rubrique, pour les rôles `admin` et `traveler` : adresses et programme dans Explorer, souvenirs dans le Journal de bord, documents dans le Coffre-fort, éléments dans la Checklist. Un voyageur supprime uniquement ses propres souvenirs et documents. `/trip/:tripId/admin` affiche les paramètres du voyage à l'organisateur et redirige un voyageur vers Explorer. `/admin` sert à la connexion.
+
+Les zones photo permettent la sélection multiple ou le glisser-déposer. Les galeries ouvrent une lightbox navigable au clavier (Échap, flèches gauche/droite). Les routes de page sont chargées à la demande ; l'interface et les chunks générés sont précachés par le service worker.
 
 ## Structure du projet
 
@@ -101,8 +105,9 @@ src/
     checklist/   aperçu interactif de la checklist sur l'accueil
     documents/   coffre-fort privé et zones de dépôt
     family/      carte, timeline et formulaire de publication
-    layout/      Header, BottomNavigation
-    ui/          ImageGallery et Lightbox
+    layout/      Header, Dock, CommandPalette, destinations
+    places/      listes d'adresses, tiroir d'édition, programme
+    ui/          primitives du design system (Button, Card, Modal…), galerie et lightbox
     weather/     widget météo et prévisions
   hooks/         lieux, programme, checklist, journal familial et météo
   pages/         Home, Visites, Food, Pubs, Checklist, Family, Admin

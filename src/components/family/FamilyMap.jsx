@@ -15,12 +15,11 @@ function getLocationStatus(location, now = Date.now()) {
   const updatedAt = timestamp ? new Date(timestamp) : null;
   const age = updatedAt ? now - updatedAt.getTime() : Number.NaN;
   const isLive = Number.isFinite(age) && age >= 0 && age < liveThresholdMs;
-  return {
-    isLive,
-    time: updatedAt && !Number.isNaN(updatedAt.getTime())
-      ? updatedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
-      : "heure inconnue",
-  };
+  if (!updatedAt || Number.isNaN(updatedAt.getTime())) return { isLive, label: "Dernière position, heure inconnue" };
+  const time = updatedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  // Une position d'un autre jour doit le dire : l'heure seule laisserait croire à aujourd'hui.
+  const day = updatedAt.toDateString() === new Date(now).toDateString() ? "" : `le ${updatedAt.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} `;
+  return { isLive, label: isLive ? "En direct" : `Dernière position connue ${day}à ${time}` };
 }
 
 function RecenterMap({ location }) {
@@ -41,6 +40,7 @@ export default function FamilyMap() {
   }));
   const isCurrentTrip = result.tripId === tripId;
   const [now, setNow] = useState(Date.now);
+  const [focusedId, setFocusedId] = useState("");
   const locations = isCurrentTrip ? result.locations : getCachedFamilyLocations(tripId);
   const error = isCurrentTrip ? result.error : "";
   const loading = !isCurrentTrip || result.loading;
@@ -105,14 +105,17 @@ export default function FamilyMap() {
       : latest
   ), null);
   const hasLiveLocation = locations.some((location) => getLocationStatus(location, now).isLive);
+  const focusedLocation = locations.find((location) => location.user_id === focusedId) ?? latestLocation;
 
   return (
-    <section className="glass-card overflow-hidden rounded-3xl">
+    <section aria-label="Carte des voyageurs" className="glass-card overflow-hidden rounded-3xl">
       <div className="flex items-start justify-between gap-4 p-5 sm:p-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-mint">La petite balise familiale</p>
-          <h2 className="mt-2 text-xl font-semibold text-white">Où en est le voyage ?</h2>
-          <p className="mt-1 text-sm text-muted">Les dernières positions restent visibles, même lorsque le suivi est arrêté.</p>
+          <h3 className="text-xl font-semibold text-fg">Où sont les voyageurs ?</h3>
+          <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#22c55e]" />En direct (moins de 5 min)</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#94a3b8]" />Dernière position connue</span>
+          </p>
         </div>
         <Badge tone={hasLiveLocation ? "mint" : "neutral"} icon={hasLiveLocation ? Radio : MapPin}>
           {loading ? "Connexion…" : hasLiveLocation ? "Au moins un voyageur en direct" : locations.length ? "Dernières positions" : "Aucune position"}
@@ -131,7 +134,7 @@ export default function FamilyMap() {
               url="https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
             />
             <ZoomControl position="bottomright" />
-            <RecenterMap location={latestLocation} />
+            <RecenterMap location={focusedLocation} />
             {locations.map((location) => {
               const status = getLocationStatus(location, now);
               const color = status.isLive ? "#22c55e" : "#94a3b8";
@@ -143,7 +146,7 @@ export default function FamilyMap() {
                     <Tooltip direction="top" offset={[0, -10]} permanent>
                       <span className={`family-map-status inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold shadow-lg ${status.isLive ? "border-emerald-200/60 bg-emerald-950/90 text-emerald-100" : "border-slate-300/50 bg-slate-900/90 text-slate-200"}`}>
                         {status.isLive && <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />}
-                        {location.display_name || "Voyageur"} · {status.isLive ? "📍 En direct" : `Dernière position connue à ${status.time}`}
+                        {location.display_name || "Voyageur"} · {status.label}
                       </span>
                     </Tooltip>
                   </CircleMarker>
@@ -151,7 +154,20 @@ export default function FamilyMap() {
               );
             })}
           </MapContainer>
-          <p className="border-t border-white/[0.06] px-5 py-3 text-xs leading-5 text-muted sm:px-6">Positions approximatives, à environ 100 m près. Les marqueurs restent visibles jusqu’à leur prochaine mise à jour.</p>
+          <ul className="divide-y divide-line border-t border-line">
+            {locations.map((location) => {
+              const status = getLocationStatus(location, now);
+              return (
+                <li key={location.user_id}>
+                  <button type="button" aria-pressed={focusedLocation.user_id === location.user_id} onClick={() => setFocusedId(location.user_id)} className="flex w-full items-center gap-3 px-5 py-3 text-left transition hover:bg-surface sm:px-6">
+                    <span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${status.isLive ? "bg-[#22c55e]" : "bg-[#94a3b8]"}`} />
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{location.display_name || "Voyageur"}</span>
+                    <span className="shrink-0 text-xs text-muted">{status.label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </>
       ) : (
         <div className="mx-5 mb-5 rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-6 text-center sm:mx-6">

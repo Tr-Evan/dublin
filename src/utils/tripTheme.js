@@ -1,5 +1,11 @@
-export const DEFAULT_PRIMARY_COLOR = "#6366f1";
+export const DEFAULT_PRIMARY_COLOR = "#4f7360";
 export const DEFAULT_THEME_MODE = "light";
+
+// Fonds les moins contrastés de chaque mode (tokens.css) : sable en clair, carte élevée en sombre.
+const ACCENT_REFERENCE = {
+  light: { surface: [242, 239, 233], target: [0, 0, 0], softAlpha: 0.12 },
+  dark: { surface: [34, 37, 43], target: [255, 255, 255], softAlpha: 0.12 },
+};
 
 function parseHexColor(value) {
   const match = /^#?([0-9a-f]{6})$/i.exec(value ?? "");
@@ -33,8 +39,9 @@ function mixColors(first, second, amount) {
 }
 
 function getReadableAccentText(color, themeMode) {
-  const background = themeMode === "dark" ? [17, 27, 23] : [255, 255, 255];
-  const target = themeMode === "dark" ? [255, 255, 255] : [0, 0, 0];
+  const { surface, target, softAlpha } = ACCENT_REFERENCE[themeMode] ?? ACCENT_REFERENCE.light;
+  // Le texte d'accent doit rester lisible jusque sur un fond `primary-soft`.
+  const background = mixColors(surface, color, softAlpha);
   let adjusted = color;
 
   for (let amount = 0; amount <= 1; amount += 0.005) {

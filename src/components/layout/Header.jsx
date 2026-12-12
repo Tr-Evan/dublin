@@ -1,53 +1,73 @@
-import { CalendarDays, Compass, MapPin, Settings, Share2 } from "lucide-react";
+import { ChevronsUpDown, Compass, LogIn, Search, Settings } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import { useAdminAuth } from "../../auth/AdminAuth";
 import { useTrip } from "../../contexts/TripContext";
+import { ROLE_LABELS, ROLE_TONES } from "../../utils/roles";
+import Badge from "../ui/Badge";
+import Button from "../ui/Button";
 
-export default function Header() {
+const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+function formatDay(date) {
+  return new Date(`${date}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+}
+
+export default function Header({ onOpenPalette }) {
   const { tripId } = useParams();
   const tripContext = useTrip();
+  const { session } = useAdminAuth();
   const trip = tripContext?.trip;
-  const datesLabel = trip
-    ? `${new Date(`${trip.start_date}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} – ${new Date(`${trip.end_date}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`
-    : "Vos séjours";
+  const role = tripContext?.role;
+  const subtitle = trip
+    ? `${trip.destination} · ${formatDay(trip.start_date)} – ${formatDay(trip.end_date)}`
+    : session ? "HeyHans · Votre concierge de voyage" : "Votre concierge de voyage personnel";
+
   return (
-    <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-ink/85 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3.5 sm:px-8 lg:px-10">
-        <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-2xl border border-mint/20 bg-mint/10 text-mint"><Compass size={19} /></span>
-          <span>
-            <span className="block text-sm font-semibold text-white">{trip?.title ?? "Mes voyages"}</span>
-            <span className="hidden text-xs text-muted sm:block">HeyHans · Votre concierge de voyage</span>
-          </span>
-        </div>
-        <div className="flex items-center gap-3 sm:gap-5">
-          <div className="hidden items-center gap-5 text-xs font-medium text-slate-300 sm:flex">
-            <span className="flex items-center gap-2"><CalendarDays size={15} className="text-mint" />{datesLabel}</span>
-            <span className="flex items-center gap-2"><MapPin size={15} className="text-mint" />{trip?.destination ?? "Choisir un voyage"}</span>
-          </div>
-          <span className="flex items-center gap-1.5 rounded-full border border-mint/15 bg-mint/[0.06] px-3 py-1.5 text-xs font-medium text-mint sm:hidden">
-            <MapPin size={13} /> {trip?.destination ?? "Voyages"}
-          </span>
-          {(!tripId || ["admin", "traveler"].includes(tripContext?.role)) && (
-            <Link
-              to={tripId ? `/trip/${tripId}/admin` : "/admin"}
-              aria-label={tripContext?.role === "traveler" ? "Gérer les lieux" : "Ouvrir l’administration"}
-              title={tripContext?.role === "traveler" ? "Gérer les lieux" : "Administration"}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/[0.08] text-slate-400 transition hover:border-mint/20 hover:bg-mint/[0.06] hover:text-mint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mint"
-            >
-              <Settings size={18} aria-hidden="true" />
-            </Link>
-          )}
-          {tripId && tripContext?.role === "admin" && (
-            <Link
-              to={`/trip/${tripId}/share`}
-              aria-label="Partager le voyage"
-              title="Partager le voyage"
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/[0.08] text-slate-400 transition hover:border-primary-border hover:bg-primary-soft hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              <Share2 size={18} aria-hidden="true" />
+    <header className="sticky top-0 z-30 border-b border-line bg-ink/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+      <div className="mx-auto flex max-w-7xl items-center gap-2 px-4 py-3 sm:gap-3 sm:px-8 lg:px-10">
+        <Link to={tripId ? `/trip/${tripId}` : "/"} aria-label={tripId ? "Aperçu du voyage" : "Mes voyages"} className="hidden h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary sm:grid">
+          <Compass size={20} aria-hidden="true" />
+        </Link>
+        <div className="min-w-0 flex-1">
+          {trip ? (
+            <button type="button" aria-haspopup="dialog" onClick={() => onOpenPalette("trips")} title="Changer de voyage" className="group flex max-w-full flex-col items-start rounded-xl px-1 text-left">
+              <span className="flex max-w-full items-center gap-1.5">
+                <span className="truncate font-display text-base font-semibold text-fg sm:text-lg">{trip.title}</span>
+                <ChevronsUpDown size={15} aria-hidden="true" className="shrink-0 text-muted group-hover:text-primary" />
+              </span>
+              <span className="flex max-w-full items-center gap-1.5">
+                {/* Sur mobile, le rôle passe sous le titre pour ne pas le tronquer. */}
+                {role && <Badge tone={ROLE_TONES[role]} className="shrink-0 whitespace-nowrap !px-2 !py-0.5 !text-[10px] sm:hidden">{ROLE_LABELS[role] ?? role}</Badge>}
+                <span className="truncate text-xs text-muted">{subtitle}</span>
+              </span>
+            </button>
+          ) : (
+            <Link to="/" className="flex max-w-full flex-col items-start rounded-xl px-1">
+              <span className="truncate font-display text-base font-semibold text-fg sm:text-lg">{session ? "Mes voyages" : "HeyHans"}</span>
+              <span className="max-w-full truncate text-xs text-muted">{subtitle}</span>
             </Link>
           )}
         </div>
+        {role && <Badge tone={ROLE_TONES[role]} className="hidden shrink-0 whitespace-nowrap px-2.5 sm:inline-flex">{ROLE_LABELS[role] ?? role}</Badge>}
+        {session && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label="Recherche rapide"
+            title={`Recherche rapide (${isMac ? "⌘" : "Ctrl"} K)`}
+            onClick={() => onOpenPalette("all")}
+            className="flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-line bg-elevated text-muted transition hover:border-line-strong hover:text-fg md:w-auto md:justify-start md:px-3"
+          >
+            <Search size={18} aria-hidden="true" />
+            <span className="hidden text-sm md:inline">Rechercher</span>
+            <kbd className="hidden rounded-md border border-line bg-surface px-1.5 py-0.5 font-sans text-[10px] font-semibold md:inline">{isMac ? "⌘K" : "Ctrl K"}</kbd>
+          </button>
+        )}
+        {!tripId && (session ? (
+          <Button as={Link} to="/admin" variant="secondary" size="icon" icon={Settings} aria-label="Compte et connexion" title="Compte et connexion" />
+        ) : (
+          <Button as={Link} to="/admin" variant="secondary" icon={LogIn} iconPosition="start">Se connecter</Button>
+        ))}
       </div>
     </header>
   );

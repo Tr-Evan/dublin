@@ -43,6 +43,16 @@ export default defineConfig({
             },
           },
           {
+            // Photographies de la landing (CDN Unsplash, formats adaptés).
+            urlPattern: /^https:\/\/images\.unsplash\.com\/photo-/,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "heyhans-landing-photos",
+              expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
             urlPattern: /^https:\/\/api\.open-meteo\.com\/v1\/forecast/,
             handler: "NetworkFirst",
             options: {
@@ -61,6 +71,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes("node_modules/leaflet") || id.includes("node_modules/react-leaflet")) return "maps";
+          // Globe 3D du hub : chargé uniquement à l'ouverture de `/` connecté.
+          if (id.includes("node_modules/three/")) return "globe-3d";
           if (id.includes("node_modules/framer-motion/") || id.includes("node_modules/motion-dom/") || id.includes("node_modules/motion-utils/")) return "animations";
           if (id.includes("node_modules/lucide-react/")) return "icons";
           if (id.includes("node_modules/react/") || id.includes("node_modules/react-dom/") || id.includes("node_modules/react-router/") || id.includes("node_modules/react-router-dom/") || id.includes("node_modules/scheduler/")) return "react-vendor";

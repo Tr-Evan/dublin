@@ -58,7 +58,7 @@ export default function DocumentFilePicker({ selectedFile, onFile, disabled = fa
           }}
         />
       </label>
-      {error && <p role="alert" className="fixed bottom-24 right-4 z-[80] max-w-sm rounded-2xl border border-rose-400/25 bg-rose-950/95 p-4 text-sm text-rose-100 shadow-2xl md:bottom-6">{error}</p>}
+      {error && <p role="alert" className="fixed bottom-24 right-4 z-[80] max-w-sm rounded-2xl border border-rose-400/25 bg-rose-950/95 p-4 text-sm text-rose-100 shadow-2xl md:bottom-28">{error}</p>}
     </div>
   );
 }

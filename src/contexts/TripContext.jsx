@@ -1,8 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useAdminAuth } from "../auth/AdminAuth";
+import Skeleton, { LoadingState } from "../components/ui/Skeleton";
+import { applyDocumentTheme } from "../styles/themeEngine";
 import { supabase } from "../services/supabaseClient";
 import getErrorMessage from "../utils/getErrorMessage";
+import { readTripDetails } from "../utils/tripDetails";
 import { DEFAULT_PRIMARY_COLOR, DEFAULT_THEME_MODE, getTripThemeStyle } from "../utils/tripTheme";
 
 const TripContext = createContext(null);
@@ -50,7 +53,8 @@ export function TripContextProvider({ children }) {
     setRole(null);
     const { data, error: tripError } = await supabase
       .from("trip_members")
-      .select("role, trip:trips(id, title, destination, start_date, end_date, primary_color, theme_mode)")
+      // `*` : les colonnes de détails (hébergement, mobilité…) sont lues si la base est migrée, sans erreur sinon.
+      .select("role, trip:trips(*)")
       .eq("trip_id", tripId)
       .eq("user_id", session.user.id)
       .maybeSingle();
@@ -80,6 +84,7 @@ export function TripContextProvider({ children }) {
   const value = useMemo(() => ({
     trip: tripIsCurrent ? {
       ...trip,
+      ...readTripDetails(trip),
       primaryColor: trip.primary_color,
       themeMode: trip.theme_mode,
       startDate: trip.start_date,
@@ -93,19 +98,23 @@ export function TripContextProvider({ children }) {
     refresh,
   }), [trip, tripId, tripIsCurrent, role, authLoading, loading, error, refresh]);
 
-  useEffect(() => {
-    const themeColor = document.querySelector('meta[name="theme-color"]');
-    if (!themeColor || !tripIsCurrent) return undefined;
-    const previousColor = themeColor.content;
-    themeColor.content = trip.theme_mode === "dark" ? "#0b1210" : "#f7f8fc";
-    return () => { themeColor.content = previousColor; };
-  }, [trip?.theme_mode, tripIsCurrent]);
+  // Le thème est posé sur <html> pour couvrir le fond de page et les portails.
+  useLayoutEffect(() => {
+    if (!tripIsCurrent) return undefined;
+    return applyDocumentTheme(trip.primary_color, trip.theme_mode);
+  }, [trip?.primary_color, trip?.theme_mode, tripIsCurrent]);
 
   if (value.loading) {
-    return <p className="py-24 text-center text-sm text-slate-300" role="status">Chargement du voyage…</p>;
+    return (
+      <LoadingState label="Chargement du voyage…" className="mx-auto max-w-6xl space-y-4 px-5 py-10">
+        <Skeleton className="h-10 w-48" />
+        <Skeleton className="h-64 rounded-3xl" />
+        <div className="grid gap-4 sm:grid-cols-2"><Skeleton className="h-32 rounded-3xl" /><Skeleton className="h-32 rounded-3xl" /></div>
+      </LoadingState>
+    );
   }
   if (value.error) {
-    return <div className="mx-auto max-w-xl py-16"><p role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">{value.error}</p></div>;
+    return <div className="mx-auto max-w-xl px-5 py-16"><p role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">{value.error}</p></div>;
   }
 
   return (

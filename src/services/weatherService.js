@@ -62,7 +62,7 @@ export async function getTripWeather(destination, signal) {
     latitude: String(location.latitude),
     longitude: String(location.longitude),
     current: "temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
-    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset",
     forecast_days: "7",
     timezone: location.timezone || "auto",
   }).toString();
@@ -75,7 +75,11 @@ export async function getTripWeather(destination, signal) {
     throw new Error("La réponse météo ne contient pas les prévisions attendues.");
   }
 
+  const round = (value) => (Number.isFinite(value) ? Math.round(value) : null);
+  // Open-Meteo renvoie des heures déjà exprimées à destination (« 2026-12-13T08:31 »).
+  const clock = (value) => (typeof value === "string" ? value.slice(11, 16) : null);
   const weather = {
+    timezone: typeof result.timezone === "string" ? result.timezone : null,
     current: {
       temperature: Math.round(current.temperature_2m),
       feelsLike: Math.round(current.apparent_temperature),
@@ -92,6 +96,12 @@ export async function getTripWeather(destination, signal) {
       code: forecast.weather_code[index],
       minimum: Math.round(forecast.temperature_2m_min[index]),
       maximum: Math.round(forecast.temperature_2m_max[index]),
+      feelsLikeMin: round(forecast.apparent_temperature_min?.[index]),
+      feelsLikeMax: round(forecast.apparent_temperature_max?.[index]),
+      precipitationChance: round(forecast.precipitation_probability_max?.[index]),
+      windSpeed: round(forecast.wind_speed_10m_max?.[index]),
+      sunrise: clock(forecast.sunrise?.[index]),
+      sunset: clock(forecast.sunset?.[index]),
     })),
     updatedAt: new Date().toISOString(),
   };

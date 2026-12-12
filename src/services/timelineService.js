@@ -108,6 +108,31 @@ export async function getFamilyUpdates(tripId) {
   return updates;
 }
 
+/** Dernier souvenir et nombre total, sans signer toutes les photos du journal (tuile d'accueil). */
+export async function getLatestFamilyUpdate(tripId) {
+  if (!supabase) return { update: null, count: 0 };
+  if (!tripId) throw new Error("Aucun voyage n'est sélectionné.");
+  const { data, error, count } = await supabase
+    .from("journal_posts")
+    .select(postFields, { count: "exact" })
+    .eq("trip_id", tripId)
+    .order("travel_date", { ascending: false })
+    .order("travel_time", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) throw new Error(error.message);
+  const row = data?.[0];
+  if (!row) return { update: null, count: 0 };
+
+  let photoUrl = null;
+  if (row.image_paths?.[0]) {
+    // Une photo illisible ne doit pas masquer le texte du souvenir.
+    const signed = await supabase.storage.from(photoBucket).createSignedUrl(row.image_paths[0], 3600);
+    photoUrl = signed.data?.signedUrl ?? null;
+  }
+  return { update: { ...row, photoUrl }, count: count ?? 1 };
+}
+
 export async function publishFamilyUpdate({ tripId, travelDate, travelTime, title, description, photos = [], userId }) {
   if (!supabase) throw new Error("Configurez Supabase pour publier dans le journal de bord.");
   const draft = validateFamilyUpdate({ tripId, travelDate, travelTime, title, description, photos, userId });

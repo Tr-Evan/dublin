@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import { ImagePlus, Save, X } from "lucide-react";
+import { ImagePlus, Save } from "lucide-react";
+import CategoryCombobox from "../places/CategoryCombobox";
 import Button from "../ui/Button";
+import Tabs from "../ui/Tabs";
 import getErrorMessage from "../../utils/getErrorMessage";
+import { PLACE_KINDS } from "../../utils/placeCategories";
 
 const blankPlace = {
   name: "",
@@ -23,8 +26,8 @@ const blankPlace = {
 
 const inputClass = "mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-ink/80 px-3 text-sm text-white outline-none transition placeholder:text-muted/70 focus:border-mint/40";
 
-export default function PlaceEditorForm({ place, kind, onSave, onCancel }) {
-  const [values, setValues] = useState(blankPlace);
+export default function PlaceEditorForm({ place, defaultKind = "visite", categories = [], onSave }) {
+  const [values, setValues] = useState({ ...blankPlace, kind: defaultKind });
   const [images, setImages] = useState([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
@@ -34,14 +37,15 @@ export default function PlaceEditorForm({ place, kind, onSave, onCancel }) {
     setValues(place ? {
       ...blankPlace,
       ...place,
+      kind: place.kind ?? defaultKind,
       transportDetails: {
         ...blankPlace.transportDetails,
         ...(place.transportDetails ?? {}),
       },
-    } : blankPlace);
+    } : { ...blankPlace, kind: defaultKind });
     setImages([]);
     setError("");
-  }, [place, kind]);
+  }, [place]);
 
   function update(field, value) {
     setValues((current) => ({ ...current, [field]: value }));
@@ -73,8 +77,8 @@ export default function PlaceEditorForm({ place, kind, onSave, onCancel }) {
     setSaving(true);
     setError("");
     try {
-      await onSave(values, images);
-      if (!place) setValues(blankPlace);
+      await onSave({ ...values, category: values.category.trim() }, images);
+      if (!place) setValues({ ...blankPlace, kind: defaultKind });
       setImages([]);
     } catch (saveError) {
       setError(getErrorMessage(saveError));
@@ -84,16 +88,16 @@ export default function PlaceEditorForm({ place, kind, onSave, onCancel }) {
   }
 
   return (
-    <form onSubmit={submit} className="glass-card space-y-5 rounded-3xl p-5 sm:p-6">
-      <div className="flex items-center justify-between gap-4">
-        <h3 className="text-lg font-semibold text-white">{place ? "Modifier l'adresse" : "Ajouter une adresse"}</h3>
-        {place && <Button type="button" variant="secondary" icon={X} onClick={onCancel} aria-label="Annuler la modification" className="min-h-10 px-3" />}
-      </div>
+    <form onSubmit={submit} className="space-y-5">
       <fieldset className="rounded-2xl border border-white/[0.07] p-4 sm:p-5">
         <legend className="px-2 text-sm font-semibold text-white">Informations générales</legend>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-xs font-medium text-slate-300">Nom du lieu<input className={inputClass} maxLength={120} required value={values.name} onChange={(event) => update("name", event.target.value)} placeholder="Ex. Musée de la ville" /></label>
-          <label className="text-xs font-medium text-slate-300">Catégorie<input className={inputClass} required value={values.category} onChange={(event) => update("category", event.target.value)} placeholder="Ex. Histoire & culture" /></label>
+          <CategoryCombobox value={values.category} options={categories} onChange={(category) => update("category", category)} onPickKind={(kind) => update("kind", kind)} />
+          <div className="sm:col-span-2">
+            <p className="mb-2 text-xs font-medium text-slate-300">Rubrique où apparaît l'adresse</p>
+            <Tabs label="Rubrique de l'adresse" value={values.kind} onChange={(kind) => update("kind", kind)} items={PLACE_KINDS} />
+          </div>
           <label className="text-xs font-medium text-slate-300 sm:col-span-2">Description<textarea className={`${inputClass} min-h-24 py-3`} maxLength={1200} value={values.description} onChange={(event) => update("description", event.target.value)} placeholder="Qu'est-ce qui rend cette adresse spéciale ?" /></label>
           <label className="text-xs font-medium text-slate-300 sm:col-span-2">Adresse<input className={inputClass} value={values.address} onChange={(event) => update("address", event.target.value)} placeholder="Adresse complète" /></label>
           <label className="text-xs font-medium text-slate-300">Horaires d'ouverture<input className={inputClass} value={values.openingHours} onChange={(event) => update("openingHours", event.target.value)} placeholder="Ex. 9 h — 17 h" /></label>
@@ -141,7 +145,7 @@ export default function PlaceEditorForm({ place, kind, onSave, onCancel }) {
       </label>
       {values.imageUrls?.length > 0 && !images.length && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{values.imageUrls.map((url) => <img key={url} src={url} alt={`Photo de ${values.name}`} loading="lazy" className="h-24 w-full rounded-xl object-cover" />)}</div>}
       {error && <p role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{error}</p>}
-      <Button type="submit" icon={Save} disabled={saving}>{saving ? "Enregistrement…" : place ? "Enregistrer les modifications" : "Ajouter l'adresse"}</Button>
+      <Button type="submit" icon={Save} loading={saving} className="w-full">{saving ? "Enregistrement…" : place ? "Enregistrer les modifications" : "Ajouter l'adresse"}</Button>
     </form>
   );
 }

@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ArrowUpRight, Bus, Clock3, ExternalLink, Footprints, MapPin, Navigation, TramFront, ChevronDown } from "lucide-react";
+import { ArrowUpRight, BedDouble, Bus,Clock3, ExternalLink, Footprints, MapPin, Navigation, TramFront, ChevronDown } from "lucide-react";
 import Badge from "./Badge";
 import Button from "./Button";
+import Card from "./Card";
 import ImageGallery from "./ImageGallery";
 
 const toneFor = (accent) => ({ mint: "mint", amber: "amber", rose: "rose" }[accent] ?? "mint");
@@ -15,7 +16,7 @@ function safeExternalUrl(value) {
   }
 }
 
-export default function PlaceCard({ place }) {
+export default function PlaceCard({ place, proximity }) {
   const [expanded, setExpanded] = useState(false);
   const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.mapQuery ?? place.name)}`;
   const tone = toneFor(place.accent);
@@ -30,7 +31,7 @@ export default function PlaceCard({ place }) {
   const officialWebsite = safeExternalUrl(place.officialWebsite);
 
   return (
-    <article className="glass-card flex h-full flex-col rounded-3xl p-5 transition duration-300 hover:-translate-y-1 hover:border-mint/20 sm:p-6">
+    <Card as="article" padding="lg" interactive className="flex h-full flex-col">
       <div className="mb-4"><ImageGallery images={place.imageUrls ?? (place.imageUrl ? [place.imageUrl] : [])} label={place.name} className="h-40" /></div>
       <div className="mb-4 flex items-start justify-between gap-3">
         <Badge tone={tone}>{place.category}</Badge>
@@ -39,21 +40,22 @@ export default function PlaceCard({ place }) {
       <h3 className="text-xl font-semibold tracking-tight text-white">{place.name}</h3>
       {place.priceRange && <p className="mt-2 inline-flex w-fit max-w-full rounded-full border border-primary/30 bg-primary px-3 py-1.5 text-xs font-semibold leading-4 text-primary-foreground">{place.priceRange}</p>}
       <p className="mt-2 text-sm leading-6 text-slate-400">{place.description}</p>
+      {proximity && <p className="mt-3 flex items-center gap-2 text-xs font-semibold text-primary" title="Estimation à vol d'oiseau"><BedDouble size={14} aria-hidden="true" />{proximity} de l'hébergement</p>}
 
       {place.transportDetails && (
-        <div className="mt-4 flex items-start gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.025] p-3">
+        <div className="mt-4 flex items-start gap-2 rounded-2xl bg-surface p-3">
           <TransportIcon size={17} className="mt-0.5 shrink-0 text-mint" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-xs font-semibold text-slate-200">
               {transportModeLabel}
-              {place.transportDetails.duration != null && ` · ${place.transportDetails.duration} min`}
+              {place.transportDetails.duration != null && place.transportDetails.duration !== "" && ` · ${place.transportDetails.duration} min`}
             </p>
             {place.transportDetails.route && <p className="mt-1 text-xs leading-5 text-slate-400">{place.transportDetails.route}</p>}
           </div>
         </div>
       )}
 
-      <div className="mt-5 space-y-3 border-y border-white/[0.07] py-4">
+      <div className="mt-5 space-y-3 border-y border-line py-4">
         <p className="flex items-start gap-2 text-sm text-slate-300"><MapPin size={16} className="mt-0.5 shrink-0 text-mint" />{place.address}</p>
         <p className="flex items-start gap-2 text-sm font-medium text-white"><Clock3 size={16} className="mt-0.5 shrink-0 text-mint" />{place.openingHours}</p>
         <div className="flex flex-wrap gap-2">
@@ -62,7 +64,7 @@ export default function PlaceCard({ place }) {
         </div>
       </div>
 
-      {place.note && <p className="mt-4 rounded-2xl bg-white/[0.035] px-4 py-3 text-xs leading-5 text-slate-400">{place.note}</p>}
+      {place.note && <p className="mt-4 rounded-2xl bg-surface px-4 py-3 text-xs leading-5 text-slate-400">{place.note}</p>}
 
       {place.details?.length > 0 && (
         <div className="mt-4">
@@ -76,7 +78,7 @@ export default function PlaceCard({ place }) {
             <ChevronDown size={16} className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
           </button>
           {expanded && (
-            <ul className="mt-2 space-y-3 border-t border-white/[0.07] pt-3">
+            <ul className="mt-2 space-y-3 border-t border-line pt-3">
               {place.details.map((detail) => (
                 <li key={detail.title} className="flex items-start justify-between gap-3 text-sm">
                   <div>
@@ -100,6 +102,6 @@ export default function PlaceCard({ place }) {
           </div>
         )}
       </div>
-    </article>
+    </Card>
   );
 }

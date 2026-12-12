@@ -1,10 +1,47 @@
 import { supabase } from "./supabaseClient";
 import getErrorMessage from "../utils/getErrorMessage";
+import { toTripDetailsColumns } from "../utils/tripDetails";
 
 const storageBuckets = ["place-covers", "journal-media", "travel-documents"];
 
 function requireTripId(tripId) {
   if (!tripId) throw new Error("Aucun voyage n'est sélectionné.");
+}
+
+function coreColumns(values) {
+  return {
+    title: values.title.trim(),
+    destination: values.destination.trim(),
+    start_date: values.startDate,
+    end_date: values.endDate,
+    primary_color: values.primaryColor,
+    theme_mode: values.themeMode,
+  };
+}
+
+/**
+ * Colonne absente (PGRST204 : cache de schéma PostgREST, 42703 : Postgres) ou droit UPDATE
+ * par colonne pas encore accordé (42501) : signes que la migration des détails n'est pas appliquée.
+ */
+function isMissingDetailsColumnError(error) {
+  if (!error) return false;
+  if (error.code === "PGRST204" || error.code === "42703") return true;
+  return error.code === "42501" && /permission denied/i.test(error.message ?? "");
+}
+
+/**
+ * Écrit le voyage avec ses détails ; si la base n'est pas migrée, réessaie avec les seules
+ * colonnes historiques. `extendedSaved` indique si les détails ont bien été enregistrés.
+ */
+async function writeTrip(run, core, details) {
+  if (details) {
+    const { data, error } = await run({ ...core, ...toTripDetailsColumns(details) });
+    if (!error) return { ...data, extendedSaved: true };
+    if (!isMissingDetailsColumnError(error)) throw new Error(getErrorMessage(error));
+  }
+  const { data, error } = await run(core);
+  if (error) throw new Error(getErrorMessage(error));
+  return { ...data, extendedSaved: !details };
 }
 
 export async function createTrip(values, expectedUserId) {
@@ -17,41 +54,21 @@ export async function createTrip(values, expectedUserId) {
     throw new Error("Votre session a changé ou a expiré. Reconnectez-vous avant de créer un voyage.");
   }
 
-  const { data, error } = await supabase
-    .from("trips")
-    .insert({
-      title: values.title.trim(),
-      destination: values.destination.trim(),
-      start_date: values.startDate,
-      end_date: values.endDate,
-      primary_color: values.primaryColor,
-      theme_mode: values.themeMode,
-      created_by: session.user.id,
-    })
-    .select("id")
-    .single();
-  if (error) throw new Error(getErrorMessage(error));
-  return data;
+  return writeTrip(
+    (row) => supabase.from("trips").insert(row).select("id").single(),
+    { ...coreColumns(values), created_by: session.user.id },
+    values.details,
+  );
 }
 
 export async function updateTrip(tripId, values) {
   if (!supabase) throw new Error("Configurez Supabase avant de modifier un voyage.");
   requireTripId(tripId);
-  const { data, error } = await supabase
-    .from("trips")
-    .update({
-      title: values.title.trim(),
-      destination: values.destination.trim(),
-      start_date: values.startDate,
-      end_date: values.endDate,
-      primary_color: values.primaryColor,
-      theme_mode: values.themeMode,
-    })
-    .eq("id", tripId)
-    .select("id")
-    .single();
-  if (error) throw new Error(error.message);
-  return data;
+  return writeTrip(
+    (row) => supabase.from("trips").update(row).eq("id", tripId).select("id").single(),
+    coreColumns(values),
+    values.details,
+  );
 }
 
 async function listTripObjects(bucket, path) {

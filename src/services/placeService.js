@@ -106,6 +106,19 @@ export function getCachedPlaces(tripId, kind) {
   }
 }
 
+/** Couples rubrique / catégorie du voyage (suggestions du formulaire), avec repli sur le cache local. */
+export async function getPlaceCategories(tripId) {
+  if (!tripId) return [];
+  const fromCache = () => ["visite", "food", "pub"].flatMap((kind) => getCachedPlaces(tripId, kind));
+  if (!supabase || navigator.onLine === false) return fromCache();
+  const { data, error } = await supabase.from("places").select("kind, category").eq("trip_id", tripId);
+  if (error) {
+    console.warn("Impossible d'actualiser les catégories du voyage.", error);
+    return fromCache();
+  }
+  return data ?? [];
+}
+
 export async function savePlace(tripId, userId, place, kind) {
   if (!supabase) throw new Error("Configurez Supabase avant d'enregistrer une adresse.");
   if (!tripId || !userId) throw new Error("Connectez-vous au voyage avant d'enregistrer une adresse.");

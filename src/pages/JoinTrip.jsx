@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, LoaderCircle, LogIn, UserPlus } from "lucide-react";
+import { ArrowRight, Eye, LoaderCircle, LogIn, Share2, UserPlus } from "lucide-react";
 import { useAdminAuth } from "../auth/AdminAuth";
+import Alert from "../components/ui/Alert";
+import AuthLayout from "../components/ui/AuthLayout";
 import Button from "../components/ui/Button";
+import { Input } from "../components/ui/Field";
+import Tabs from "../components/ui/Tabs";
 import { supabase } from "../services/supabaseClient";
 import getErrorMessage from "../utils/getErrorMessage";
-
-const inputClass = "mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-ink/80 px-3 text-sm text-white outline-none transition focus:border-mint/40";
 
 function getInvitationErrorMessage(invitationError) {
   const detail = getErrorMessage(invitationError);
@@ -15,6 +17,11 @@ function getInvitationErrorMessage(invitationError) {
   }
   return `Impossible d'accepter l'invitation : ${detail}`;
 }
+
+const highlights = [
+  { icon: Share2, title: "Co-voyageur", text: "Consulte et contribue : adresses, journal, budget, billets." },
+  { icon: Eye, title: "Proche / observateur", text: "Suit le voyage en lecture seule, sans budget ni coffre-fort." },
+];
 
 export default function JoinTrip() {
   const { token } = useParams();
@@ -102,40 +109,40 @@ export default function JoinTrip() {
   }
 
   return (
-    <section className="mx-auto max-w-lg">
-      <div className="glass-card rounded-3xl p-6 sm:p-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Invitation à un voyage</p>
-        <h1 className="mt-2 text-2xl font-semibold text-white">Rejoindre le carnet</h1>
-        <p className="mt-2 text-sm leading-6 text-slate-400">Connectez-vous ou créez un compte. Le rôle d’accès sera attribué automatiquement par l’invitation.</p>
+    <AuthLayout
+      eyebrow="Invitation à un voyage"
+      title="Rejoindre le carnet"
+      description="Connectez-vous ou créez un compte. Le rôle d’accès sera attribué automatiquement par l’invitation."
+      highlights={highlights}
+    >
+      {authLoading || joining ? (
+        <p role="status" className="flex items-center gap-3 text-sm text-muted"><LoaderCircle size={18} aria-hidden="true" className="animate-spin text-primary" />{joining ? "Acceptation de l’invitation…" : "Vérification de la session…"}</p>
+      ) : !session && (
+        <>
+          <Tabs
+            label="Mode d’authentification"
+            value={mode}
+            onChange={(value) => { setMode(value); setError(""); setMessage(""); }}
+            items={[{ value: "signin", label: "Connexion" }, { value: "signup", label: "Créer un compte" }]}
+          />
+          <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">
+            <Input label="Adresse e-mail" required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+            <Input label="Mot de passe" required type="password" minLength={8} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} />
+            {error && <Alert tone="error">{error}</Alert>}
+            {message && <Alert tone="success">{message}</Alert>}
+            <Button type="submit" className="w-full" icon={mode === "signin" ? LogIn : UserPlus} loading={busy}>{busy ? "Veuillez patienter…" : mode === "signin" ? "Se connecter et rejoindre" : "Créer le compte et rejoindre"}</Button>
+          </form>
+        </>
+      )}
 
-        {authLoading || joining ? (
-          <p role="status" className="mt-6 flex items-center gap-3 text-sm text-slate-300"><LoaderCircle size={18} className="animate-spin text-primary" />{joining ? "Acceptation de l’invitation…" : "Vérification de la session…"}</p>
-        ) : !session && (
-          <>
-            <div className="mt-6 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/15 p-1" role="group" aria-label="Mode d’authentification">
-              {[["signin", "Connexion"], ["signup", "Créer un compte"]].map(([value, label]) => (
-                <button key={value} type="button" aria-pressed={mode === value} onClick={() => { setMode(value); setError(""); setMessage(""); }} className={`min-h-10 rounded-lg text-sm font-semibold transition ${mode === value ? "bg-primary text-primary-foreground" : "text-slate-400 hover:text-white"}`}>{label}</button>
-              ))}
-            </div>
-            <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">
-              <label className="block text-xs font-medium text-slate-300">Adresse e-mail<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} /></label>
-              <label className="block text-xs font-medium text-slate-300">Mot de passe<input required type="password" minLength={8} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} className={inputClass} /></label>
-              {error && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{error}</p>}
-              {message && <p role="status" className="rounded-xl border border-mint/20 bg-mint/[0.06] p-3 text-sm text-mint">{message}</p>}
-              <Button type="submit" className="w-full" icon={busy ? LoaderCircle : mode === "signin" ? LogIn : UserPlus} disabled={busy}>{busy ? "Veuillez patienter…" : mode === "signin" ? "Se connecter et rejoindre" : "Créer le compte et rejoindre"}</Button>
-            </form>
-          </>
-        )}
-
-        {session && error && (
-          <div className="mt-6 space-y-4">
-            <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{error}</p>
-            <Button type="button" variant="secondary" icon={ArrowRight} onClick={() => setRetry((current) => current + 1)}>Réessayer</Button>
-          </div>
-        )}
-        {session && !joining && !error && <p role="status" className="mt-6 text-sm text-slate-300">Préparation de votre accès…</p>}
-        <Link to="/" className="mt-6 inline-flex items-center gap-2 text-xs font-medium text-slate-400 hover:text-white">Retour à mes voyages <ArrowRight size={14} /></Link>
-      </div>
-    </section>
+      {session && error && (
+        <div className="space-y-4">
+          <Alert tone="error">{error}</Alert>
+          <Button type="button" variant="secondary" icon={ArrowRight} onClick={() => setRetry((current) => current + 1)}>Réessayer</Button>
+        </div>
+      )}
+      {session && !joining && !error && <p role="status" className="text-sm text-muted">Préparation de votre accès…</p>}
+      <Link to="/" className="mt-6 inline-flex items-center gap-2 self-start text-xs font-medium text-muted hover:text-fg">Retour à mes voyages <ArrowRight size={14} aria-hidden="true" /></Link>
+    </AuthLayout>
   );
 }

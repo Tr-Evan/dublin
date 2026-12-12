@@ -1,29 +1,214 @@
-import { useState } from "react";
-import { createPortal } from "react-dom";
-import { CalendarDays, LoaderCircle, MapPin, Plane, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { Check, ChevronLeft, ChevronRight, Plane, Save } from "lucide-react";
 import Button from "../ui/Button";
+import Modal from "../ui/Modal";
+import { useToast } from "../ui/Toast";
+import cn from "../ui/cn";
+import { AccommodationStep, AppearanceStep, DestinationStep, TravelersStep } from "./TripWizardSteps";
 import { supabase } from "../../services/supabaseClient";
 import { createTrip, updateTrip } from "../../services/tripService";
 import { useAdminAuth } from "../../auth/AdminAuth";
 import getErrorMessage from "../../utils/getErrorMessage";
+import { clampTravelers, hasTripDetailsColumns, readTripDetails, travelersForStyle, travelStyleForCount } from "../../utils/tripDetails";
 import { DEFAULT_PRIMARY_COLOR, DEFAULT_THEME_MODE, getTripThemeStyle } from "../../utils/tripTheme";
 
-const fieldClass = "mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-ink/80 px-3 text-sm text-white outline-none transition focus:border-mint/40";
+const STEPS = [
+  { key: "destination", label: "Destination", title: "Destination & dates", description: "Où et quand partez-vous ?" },
+  { key: "accommodation", label: "Hébergement", title: "Hébergement", description: "Le point d'ancrage de vos journées sur place." },
+  { key: "travelers", label: "Voyageurs", title: "Voyageurs & mobilité", description: "Pour des suggestions adaptées à votre façon de voyager." },
+  { key: "appearance", label: "Apparence", title: "Personnalisation du carnet", description: "Couleur et ambiance de votre voyage." },
+];
+const LAST_STEP = STEPS.length - 1;
 
-export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = null }) {
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+function cityOf(form) {
+  return form.destinationPlace?.city || form.destination.split(",")[0].trim();
+}
+
+function suggestTitle(form) {
+  const city = cityOf(form);
+  if (!city) return "";
+  const month = /^\d{4}-\d{2}-\d{2}$/.test(form.startDate)
+    ? new Date(`${form.startDate}T12:00:00`).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })
+    : "";
+  return `Escapade à ${city}${month ? ` · ${month}` : ""}`.slice(0, 120);
+}
+
+function initialForm(trip) {
+  const details = readTripDetails(trip ?? {});
+  return {
+    title: trip?.title ?? "",
+    // En édition, le titre existant n'est jamais remplacé par une suggestion.
+    titleTouched: Boolean(trip?.title),
+    destination: trip?.destination ?? "",
+    startDate: trip?.startDate ?? trip?.start_date ?? "",
+    endDate: trip?.endDate ?? trip?.end_date ?? "",
+    primaryColor: HEX_COLOR.test(trip?.primaryColor ?? trip?.primary_color ?? "") ? (trip.primaryColor ?? trip.primary_color) : DEFAULT_PRIMARY_COLOR,
+    themeMode: (trip?.themeMode ?? trip?.theme_mode) === "dark" ? "dark" : DEFAULT_THEME_MODE,
+    ...details,
+    // Nouveau voyage : les modes de déplacement sont un choix explicite, pas une valeur par défaut.
+    mobilityPreferences: trip ? details.mobilityPreferences : [],
+  };
+}
+
+function validateStep(step, form) {
+  const errors = {};
+  if (step === 0) {
+    if (!form.destination.trim()) errors.destination = "Indiquez une destination.";
+    if (!form.startDate) errors.startDate = "Choisissez la date d'arrivée.";
+    if (!form.endDate) errors.endDate = "Choisissez la date de départ.";
+    else if (form.startDate && form.endDate < form.startDate) errors.endDate = "Le départ doit suivre l'arrivée.";
+    if (!form.title.trim()) errors.title = "Donnez un titre au voyage.";
+  } else if (step === 1) {
+    if (form.hasAccommodation && !form.accommodationName.trim() && !form.accommodationAddress.trim()) {
+      errors.accommodation = "Indiquez au moins le nom ou l'adresse de l'hébergement, ou désactivez l'option.";
+    }
+  } else if (step === 2) {
+    if (form.travelersCount < 1) errors.travelers = "Au moins un voyageur.";
+    if (!form.mobilityPreferences.length) errors.mobility = "Choisissez au moins un mode de déplacement.";
+  } else if (step === 3) {
+    if (!HEX_COLOR.test(form.primaryColor)) errors.primaryColor = "Choisissez une couleur valide.";
+  }
+  return errors;
+}
+
+const hasErrors = (errors) => Object.keys(errors).length > 0;
+
+function ProgressHeader({ step, maxReachable, onSelect, headingRef }) {
+  const current = STEPS[step];
+  return (
+    <div className="mb-6 space-y-4">
+      <nav aria-label="Étapes de création">
+        <ol className="grid grid-cols-4 gap-2">
+          {STEPS.map((item, index) => {
+            const done = index < step;
+            const active = index === step;
+            return (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(index)}
+                  disabled={index > maxReachable}
+                  aria-current={active ? "step" : undefined}
+                  className="group flex w-full flex-col gap-2 text-left disabled:cursor-not-allowed"
+                >
+                  <span className="h-1.5 w-full overflow-hidden rounded-full bg-line">
+                    <motion.span
+                      className="block h-full rounded-full bg-primary"
+                      initial={false}
+                      animate={{ width: done || active ? "100%" : "0%", opacity: active ? 1 : done ? 0.55 : 1 }}
+                      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                    />
+                  </span>
+                  <span className={cn("flex items-center gap-1 text-[11px] font-semibold transition sm:text-xs", active ? "text-primary" : done ? "text-fg group-hover:text-primary" : "text-muted")}>
+                    {done && <Check size={12} aria-hidden="true" />}
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+      <div>
+        <p className="text-xs font-medium text-muted">Étape {step + 1} sur {STEPS.length}</p>
+        <h3 ref={headingRef} tabIndex={-1} className="mt-1 text-lg font-semibold text-fg outline-none">{current.title}</h3>
+        <p className="mt-0.5 text-sm text-muted">{current.description}</p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Création et édition d'un voyage en 4 étapes : destination, hébergement, voyageurs, apparence.
+ * `initialStep` (0 à 3) ouvre directement une étape, ex. 1 pour l'hébergement depuis les paramètres.
+ */
+export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = null, initialStep = 0 }) {
   const { session } = useAdminAuth();
-  const [title, setTitle] = useState(trip?.title ?? "");
-  const [destination, setDestination] = useState(trip?.destination ?? "");
-  const [startDate, setStartDate] = useState(trip?.startDate ?? "");
-  const [endDate, setEndDate] = useState(trip?.endDate ?? "");
-  const [primaryColor, setPrimaryColor] = useState(trip?.primaryColor ?? DEFAULT_PRIMARY_COLOR);
-  const [themeMode, setThemeMode] = useState(trip?.themeMode ?? DEFAULT_THEME_MODE);
+  const { toast } = useToast();
+  const reduceMotion = useReducedMotion();
   const isEditing = Boolean(trip);
+  const [form, setForm] = useState(() => initialForm(trip));
+  const [step, setStep] = useState(() => Math.min(Math.max(0, initialStep), LAST_STEP));
+  const [direction, setDirection] = useState(1);
+  // En édition, toutes les étapes sont accessibles d'emblée.
+  const [maxReachable, setMaxReachable] = useState(isEditing ? LAST_STEP : 0);
+  const [attempted, setAttempted] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const headingRef = useRef(null);
+  const firstRender = useRef(true);
+  const detailsUnavailable = isEditing && !hasTripDetailsColumns(trip);
 
-  async function submit(event) {
-    event.preventDefault();
+  const suggestedTitle = useMemo(() => suggestTitle(form), [form]);
+  const errors = useMemo(() => (attempted.has(step) ? validateStep(step, form) : {}), [attempted, step, form]);
+
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    headingRef.current?.focus({ preventScroll: false });
+  }, [step]);
+
+  function update(patch) {
+    setForm((current) => {
+      const next = { ...current, ...patch };
+      if (!next.titleTouched && ("destination" in patch || "destinationPlace" in patch || "startDate" in patch || patch.titleTouched === false)) {
+        next.title = suggestTitle(next);
+      }
+      return next;
+    });
+  }
+
+  function setTravelers(count) {
+    const travelersCount = clampTravelers(count);
+    setForm((current) => ({ ...current, travelersCount, travelStyle: travelStyleForCount(travelersCount, current.travelStyle) }));
+  }
+
+  function setTravelStyle(travelStyle) {
+    setForm((current) => ({ ...current, travelStyle, travelersCount: travelersForStyle(travelStyle, current.travelersCount) }));
+  }
+
+  function markAttempted(index) {
+    setAttempted((current) => (current.has(index) ? current : new Set(current).add(index)));
+  }
+
+  /** Avance jusqu'à `target` en validant chaque étape franchie ; s'arrête sur la première invalide. */
+  function goTo(target) {
+    if (target === step) return;
+    if (target < step) {
+      setDirection(-1);
+      setStep(target);
+      return;
+    }
+    for (let index = step; index < target; index += 1) {
+      if (hasErrors(validateStep(index, form))) {
+        markAttempted(index);
+        if (index !== step) {
+          setDirection(index > step ? 1 : -1);
+          setStep(index);
+        }
+        return;
+      }
+    }
+    setDirection(1);
+    setStep(target);
+    setMaxReachable((current) => Math.max(current, target));
+  }
+
+  async function save() {
+    const invalidStep = STEPS.findIndex((_, index) => hasErrors(validateStep(index, form)));
+    if (invalidStep !== -1) {
+      markAttempted(invalidStep);
+      if (invalidStep !== step) {
+        setDirection(invalidStep > step ? 1 : -1);
+        setStep(invalidStep);
+      }
+      return;
+    }
     if (!supabase) {
       setError("Configurez Supabase pour créer un voyage.");
       return;
@@ -31,67 +216,124 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
     setBusy(true);
     setError("");
     try {
-      if (!session?.user?.id) {
-        throw new Error("Connectez-vous avant de créer un voyage.");
-      }
+      if (!session?.user?.id) throw new Error("Connectez-vous avant de créer un voyage.");
 
       const values = {
-          title: title.trim(),
-          destination: destination.trim(),
-          startDate,
-          endDate,
-          primaryColor,
-          themeMode,
+        title: form.title.trim(),
+        destination: form.destination.trim(),
+        startDate: form.startDate,
+        endDate: form.endDate,
+        primaryColor: form.primaryColor.toLowerCase(),
+        themeMode: form.themeMode,
+        details: {
+          destinationLat: form.destinationLat,
+          destinationLng: form.destinationLng,
+          destinationPlace: form.destinationPlace,
+          hasAccommodation: form.hasAccommodation,
+          accommodationName: form.accommodationName,
+          accommodationAddress: form.accommodationAddress,
+          accommodationLat: form.accommodationLat,
+          accommodationLng: form.accommodationLng,
+          travelersCount: form.travelersCount,
+          travelStyle: form.travelStyle,
+          mobilityPreferences: form.mobilityPreferences,
+          travelRadius: form.travelRadius,
+          interests: form.interests,
+          rawPreferences: form.rawPreferences,
+        },
       };
-      let savedTrip;
-      if (isEditing) {
-        savedTrip = await updateTrip(trip.id, values);
-      } else {
-        savedTrip = await createTrip(values, session.user.id);
+      const savedTrip = isEditing ? await updateTrip(trip.id, values) : await createTrip(values, session.user.id);
+      if (!savedTrip.extendedSaved) {
+        toast("Voyage enregistré, mais pas l'hébergement ni les préférences : la base de données doit d'abord être mise à jour.", { tone: "info", duration: 7000 });
       }
 
       if (isEditing) await onUpdated(savedTrip.id, values);
       else onCreated(savedTrip.id);
     } catch (submitError) {
-      const message = getErrorMessage(submitError);
-      setError(`Impossible ${isEditing ? "d'enregistrer" : "de créer"} le voyage : ${message}`);
+      setError(`Impossible ${isEditing ? "d'enregistrer" : "de créer"} le voyage : ${getErrorMessage(submitError)}`);
       setBusy(false);
     }
   }
 
-  return createPortal(
-    <div className="theme-scope fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/75 px-3 py-4 backdrop-blur-sm sm:items-center sm:p-5" data-trip-theme={themeMode} style={getTripThemeStyle(primaryColor, themeMode)} role="dialog" aria-modal="true" aria-labelledby="create-trip-title" onClick={() => { if (!busy) onClose(); }}>
-      <section className="glass-card my-auto w-full max-w-lg rounded-3xl p-5 sm:p-7" onClick={(event) => event.stopPropagation()}>
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-mint">{isEditing ? "Paramètres du voyage" : "Nouveau voyage"}</p><h2 id="create-trip-title" className="mt-2 text-xl font-semibold text-white">{isEditing ? "Modifier le voyage" : "Créer un voyage"}</h2></div>
-          <Button type="button" variant="secondary" icon={X} disabled={busy} onClick={onClose} aria-label="Fermer" className="min-h-10 px-3" />
+  function handleSubmit(event) {
+    event.preventDefault();
+    if (busy) return;
+    if (step < LAST_STEP) goTo(step + 1);
+    else void save();
+  }
+
+  const slide = reduceMotion
+    ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
+    : {
+      initial: (dir) => ({ opacity: 0, x: dir * 28 }),
+      animate: { opacity: 1, x: 0 },
+      exit: (dir) => ({ opacity: 0, x: dir * -28 }),
+    };
+
+  const stepProps = { form, update, errors };
+
+  return (
+    <Modal
+      onClose={onClose}
+      dismissible={!busy}
+      closeOnBackdrop={false}
+      size="xl"
+      eyebrow={isEditing ? "Paramètres du voyage" : "Nouveau voyage"}
+      title={isEditing ? "Modifier le voyage" : "Créer un voyage"}
+      themeProps={{ "data-trip-theme": form.themeMode, style: getTripThemeStyle(form.primaryColor, form.themeMode) }}
+    >
+      <form onSubmit={handleSubmit} noValidate>
+        <ProgressHeader step={step} maxReachable={maxReachable} onSelect={goTo} headingRef={headingRef} />
+
+        {detailsUnavailable && step > 0 && step < LAST_STEP && (
+          <p className="mb-5 rounded-2xl border border-line bg-surface p-3 text-xs leading-5 text-muted">
+            Ces informations ne pourront être enregistrées qu'après la mise à jour de la base de données (colonnes de détails du voyage).
+          </p>
+        )}
+
+        <div className="overflow-x-hidden">
+          <AnimatePresence mode="wait" initial={false} custom={direction}>
+            <motion.div
+              key={STEPS[step].key}
+              custom={direction}
+              variants={slide}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              transition={{ duration: reduceMotion ? 0.12 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {step === 0 && <DestinationStep {...stepProps} suggestedTitle={suggestedTitle} />}
+              {step === 1 && <AccommodationStep {...stepProps} />}
+              {step === 2 && <TravelersStep {...stepProps} setTravelers={setTravelers} setTravelStyle={setTravelStyle} />}
+              {step === 3 && <AppearanceStep {...stepProps} />}
+            </motion.div>
+          </AnimatePresence>
         </div>
-        <form onSubmit={(event) => void submit(event)} className="space-y-4">
-          <label className="block text-xs font-medium text-slate-300">Titre<input required maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Séjour en famille" className={fieldClass} /></label>
-          <label className="block text-xs font-medium text-slate-300">Destination<span className="relative block"><MapPin size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-mint" /><input required maxLength={120} value={destination} onChange={(event) => setDestination(event.target.value)} placeholder="Ex. Lisbonne, Portugal" className={`${fieldClass} pl-9`} /></span></label>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs font-medium text-slate-300">Date de début<span className="relative block"><CalendarDays size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-mint" /><input type="date" required value={startDate} max={endDate || undefined} onChange={(event) => setStartDate(event.target.value)} className={`${fieldClass} pl-9`} /></span></label>
-            <label className="text-xs font-medium text-slate-300">Date de fin<span className="relative block"><CalendarDays size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-mint" /><input type="date" required value={endDate} min={startDate || undefined} onChange={(event) => setEndDate(event.target.value)} className={`${fieldClass} pl-9`} /></span></label>
+
+        {error && <p role="alert" className="mt-5 rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{error}</p>}
+
+        <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          {step === 0 ? (
+            <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Annuler</Button>
+          ) : (
+            <Button type="button" variant="secondary" icon={ChevronLeft} iconPosition="start" disabled={busy} onClick={() => goTo(step - 1)}>Précédent</Button>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {isEditing && step < LAST_STEP && (
+              <Button type="button" variant="ghost" icon={Save} iconPosition="start" loading={busy} onClick={() => void save()}>
+                {busy ? "Enregistrement…" : "Enregistrer"}
+              </Button>
+            )}
+            {step < LAST_STEP ? (
+              <Button type="submit" icon={ChevronRight} disabled={busy}>Suivant</Button>
+            ) : (
+              <Button type="submit" icon={isEditing ? Save : Plane} loading={busy}>
+                {busy ? (isEditing ? "Enregistrement…" : "Création…") : isEditing ? "Enregistrer" : "Créer le voyage"}
+              </Button>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="text-xs font-medium text-slate-300">Couleur d’accentuation<span className="mt-2 flex min-h-11 items-center gap-3 rounded-xl border border-white/10 bg-ink/80 px-3"><input type="color" aria-label="Couleur d’accentuation" value={primaryColor} onChange={(event) => setPrimaryColor(event.target.value)} className="h-8 w-10 cursor-pointer rounded border-0 bg-transparent p-0" /><span className="text-sm uppercase text-slate-300">{primaryColor}</span></span></label>
-            <fieldset>
-              <legend className="text-xs font-medium text-slate-300">Thème</legend>
-              <div className="mt-2 flex min-h-11 items-center rounded-xl border border-white/10 bg-ink/80 p-1" role="group" aria-label="Thème du voyage">
-                {["light", "dark"].map((theme) => (
-                  <button key={theme} type="button" aria-pressed={themeMode === theme} onClick={() => setThemeMode(theme)} className={`min-h-9 flex-1 rounded-lg text-xs font-semibold transition ${themeMode === theme ? "bg-primary text-primary-foreground" : "text-slate-400 hover:text-white"}`}>{theme === "light" ? "Clair" : "Sombre"}</button>
-                ))}
-              </div>
-            </fieldset>
-          </div>
-          {error && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{error}</p>}
-          <div className="flex justify-end gap-3 border-t border-white/[0.07] pt-4">
-            <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Annuler</Button>
-            <Button type="submit" icon={busy ? LoaderCircle : Plane} disabled={busy}>{busy ? (isEditing ? "Enregistrement…" : "Création…") : isEditing ? "Enregistrer" : "Créer le voyage"}</Button>
-          </div>
-        </form>
-      </section>
-    </div>,
-    document.body,
+        </div>
+      </form>
+    </Modal>
   );
 }

@@ -1,0 +1,208 @@
+/*
+ * Ambiances météo. Volontairement hors `@layer` : les classes `wx-<scène>` sont
+ * construites dynamiquement et seraient purgées par Tailwind.
+ * Seuls `transform` et `opacity` sont animés.
+ */
+
+.wx-neutral {
+  --wx-bg: var(--color-elevated);
+  --wx-fg: var(--color-text-primary);
+  --wx-muted: var(--color-muted);
+  --wx-chip: var(--color-surface);
+  --wx-chip-active: rgb(var(--color-primary-rgb) / 0.16);
+}
+
+.wx-sun {
+  --wx-bg: linear-gradient(155deg, #fff4d6 0%, #fbdf9f 55%, #f6c774 100%);
+  --wx-fg: #3b2607;
+  --wx-muted: #63460f;
+  --wx-chip: rgb(255 255 255 / 0.42);
+  --wx-chip-active: rgb(255 255 255 / 0.86);
+}
+
+.wx-cloud,
+.wx-fog {
+  --wx-bg: linear-gradient(160deg, #eef1f4 0%, #dde3e9 55%, #cad3dc 100%);
+  --wx-fg: #222c38;
+  --wx-muted: #435062;
+  --wx-chip: rgb(255 255 255 / 0.45);
+  --wx-chip-active: rgb(255 255 255 / 0.9);
+  --wx-mist: rgb(255 255 255 / 0.85);
+}
+
+.wx-rain {
+  --wx-bg: linear-gradient(160deg, #526377 0%, #3f5067 55%, #2c394c 100%);
+  --wx-fg: #f4f7fb;
+  --wx-muted: #d5dee9;
+  --wx-chip: rgb(255 255 255 / 0.1);
+  --wx-chip-active: rgb(255 255 255 / 0.24);
+  --wx-particle: #c3d6ec;
+}
+
+.wx-storm {
+  --wx-bg: linear-gradient(165deg, #373c52 0%, #23273a 55%, #141724 100%);
+  --wx-fg: #f3f3fb;
+  --wx-muted: #c8cade;
+  --wx-chip: rgb(255 255 255 / 0.09);
+  --wx-chip-active: rgb(255 255 255 / 0.22);
+  --wx-particle: #aab4d6;
+}
+
+.wx-snow {
+  --wx-bg: linear-gradient(165deg, #f7fbff 0%, #e2edfa 55%, #cbddf1 100%);
+  --wx-fg: #1d2f47;
+  --wx-muted: #3f567a;
+  --wx-chip: rgb(255 255 255 / 0.5);
+  --wx-chip-active: #ffffff;
+  --wx-particle: #86a8d2;
+}
+
+[data-trip-theme="dark"] .wx-sun {
+  --wx-bg: linear-gradient(155deg, #493312 0%, #6a4616 60%, #855619 100%);
+  --wx-fg: #fff6e0;
+  --wx-muted: #f5deae;
+  --wx-chip: rgb(255 255 255 / 0.09);
+  --wx-chip-active: rgb(255 255 255 / 0.22);
+}
+
+[data-trip-theme="dark"] .wx-cloud,
+[data-trip-theme="dark"] .wx-fog {
+  --wx-bg: linear-gradient(160deg, #353c47 0%, #2b313a 55%, #22272e 100%);
+  --wx-fg: #eef1f5;
+  --wx-muted: #c0c9d4;
+  --wx-chip: rgb(255 255 255 / 0.07);
+  --wx-chip-active: rgb(255 255 255 / 0.18);
+  --wx-mist: rgb(170 184 202 / 0.3);
+}
+
+[data-trip-theme="dark"] .wx-snow {
+  --wx-bg: linear-gradient(165deg, #2c3b54 0%, #223048 55%, #19233a 100%);
+  --wx-fg: #eef5ff;
+  --wx-muted: #c3d5ee;
+  --wx-chip: rgb(255 255 255 / 0.08);
+  --wx-chip-active: rgb(255 255 255 / 0.2);
+  --wx-particle: #ffffff;
+}
+
+.wx-card {
+  color: var(--wx-fg);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+
+/* `h2` porte la police éditoriale : la couleur doit suivre la scène. */
+.wx-card h2 { color: var(--wx-fg); }
+.wx-muted { color: var(--wx-muted); }
+.wx-chip { background: var(--wx-chip); }
+.wx-chip[aria-pressed="true"] { background: var(--wx-chip-active); }
+.wx-card :focus-visible { outline-color: var(--wx-fg); }
+
+.wx-backdrop { background: var(--wx-bg); }
+
+/* Halo solaire */
+.wx-halo {
+  position: absolute;
+  top: -5rem;
+  right: -4rem;
+  width: 17rem;
+  height: 17rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgb(255 236 170 / 0.95) 0%, rgb(255 196 84 / 0.45) 34%, transparent 70%);
+  animation: wx-halo 7s ease-in-out infinite;
+}
+
+[data-trip-theme="dark"] .wx-halo { opacity: 0.45; }
+
+/* Nappes de nuages et bancs de brume */
+.wx-cloudlet {
+  position: absolute;
+  left: 0;
+  width: 70%;
+  height: 6rem;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, var(--wx-mist), transparent);
+  animation: wx-drift linear infinite;
+}
+
+.wx-fog .wx-cloudlet { width: 130%; height: 4.5rem; }
+
+/* Chaque colonne fait la hauteur du widget : la translation en % le traverse entièrement. */
+.wx-drop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  transform: translateY(-100%);
+  animation: wx-fall linear infinite;
+}
+
+.wx-drop::after {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 16px;
+  border-radius: 2px;
+  background: linear-gradient(to bottom, transparent, var(--wx-particle));
+  content: "";
+}
+
+.wx-flake {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transform: translateY(-100%);
+  animation: wx-snowfall linear infinite;
+}
+
+.wx-flake::after {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--wx-size);
+  height: var(--wx-size);
+  border-radius: 9999px;
+  background: var(--wx-particle);
+  content: "";
+}
+
+/* Éclairs doux et espacés : deux lueurs par cycle de 9 s. */
+.wx-lightning {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 70% 0%, rgb(214 220 255 / 0.75), transparent 68%);
+  opacity: 0;
+  animation: wx-flash 9s ease-out infinite;
+}
+
+@keyframes wx-halo {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+
+@keyframes wx-drift {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(160%); }
+}
+
+@keyframes wx-fall {
+  to { transform: translateY(100%); }
+}
+
+@keyframes wx-snowfall {
+  50% { transform: translate(12px, 0); }
+  to { transform: translate(-6px, 100%); }
+}
+
+@keyframes wx-flash {
+  0%, 60%, 68%, 100% { opacity: 0; }
+  62% { opacity: 0.5; }
+  64% { opacity: 0.08; }
+  65% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wx-drop,
+  .wx-flake,
+  .wx-lightning { display: none; }
+}

@@ -1,13 +1,20 @@
-export default function Badge({ children, tone = "neutral", icon: Icon }) {
-  const tones = {
-    neutral: "border-white/10 bg-white/[0.045] text-slate-300",
-    mint: "border-mint/20 bg-mint/[0.08] text-mint",
-    amber: "border-amber-300/20 bg-amber-200/[0.08] text-amber-200",
-    rose: "border-rose-300/20 bg-rose-200/[0.08] text-rose-200",
-  };
+import cn from "./cn";
 
+const tones = {
+  neutral: "border-line bg-surface text-slate-300",
+  mint: "border-primary-border bg-primary-soft text-primary",
+  primary: "border-primary-border bg-primary-soft text-primary",
+  sage: "border-sage/30 bg-sage/10 text-sage",
+  ocean: "border-ocean/30 bg-ocean/10 text-ocean",
+  terracotta: "border-terracotta/30 bg-terracotta/10 text-terracotta",
+  success: "border-transparent bg-[var(--color-success-soft)] text-emerald-200",
+  amber: "border-transparent bg-[var(--color-warning-soft)] text-amber-200",
+  rose: "border-transparent bg-[var(--color-danger-soft)] text-rose-200",
+};
+
+export default function Badge({ children, tone = "neutral", icon: Icon, className = "" }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium ${tones[tone] ?? tones.neutral}`}>
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium", tones[tone] ?? tones.neutral, className)}>
       {Icon && <Icon size={13} aria-hidden="true" />}
       {children}
     </span>

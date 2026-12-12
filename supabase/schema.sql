@@ -51,6 +51,17 @@ create table if not exists public.trips (
   end_date date not null,
   primary_color text not null default '#6366f1',
   theme_mode text not null default 'light',
+  -- Contexte du voyage (hébergement, voyageurs, mobilité) : alimente le futur moteur de recommandation.
+  destination_lat double precision,
+  destination_lng double precision,
+  has_accommodation boolean not null default false,
+  accommodation_name text,
+  accommodation_address text,
+  accommodation_lat double precision,
+  accommodation_lng double precision,
+  travelers_count integer not null default 1,
+  mobility_preferences text[] not null default '{}',
+  trip_preferences jsonb not null default '{}'::jsonb,
   created_by uuid references public.profiles (id) on delete set null default auth.uid(),
   created_at timestamptz not null default now(),
   constraint trips_date_range_check check (end_date >= start_date),
@@ -195,7 +206,17 @@ alter table public.trips
   add column if not exists primary_color text not null default '#6366f1',
   add column if not exists theme_mode text not null default 'light',
   add column if not exists created_by uuid,
-  add column if not exists created_at timestamptz not null default now();
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists destination_lat double precision,
+  add column if not exists destination_lng double precision,
+  add column if not exists has_accommodation boolean not null default false,
+  add column if not exists accommodation_name text,
+  add column if not exists accommodation_address text,
+  add column if not exists accommodation_lat double precision,
+  add column if not exists accommodation_lng double precision,
+  add column if not exists travelers_count integer not null default 1,
+  add column if not exists mobility_preferences text[] not null default '{}',
+  add column if not exists trip_preferences jsonb not null default '{}'::jsonb;
 alter table public.trips alter column primary_color set default '#6366f1';
 alter table public.trips alter column theme_mode set default 'light';
 alter table public.trips alter column created_by set default auth.uid();
@@ -481,6 +502,35 @@ begin
   end if;
   if not exists (select 1 from pg_constraint where conname = 'trips_primary_color_check' and conrelid = 'public.trips'::regclass) then
     alter table public.trips add constraint trips_primary_color_check check (primary_color ~ '^#[0-9A-Fa-f]{6}$');
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_destination_coordinates_check' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_destination_coordinates_check check (
+      (destination_lat is null and destination_lng is null)
+      or (destination_lat between -90 and 90 and destination_lng between -180 and 180)
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_accommodation_coordinates_check' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_accommodation_coordinates_check check (
+      (accommodation_lat is null and accommodation_lng is null)
+      or (accommodation_lat between -90 and 90 and accommodation_lng between -180 and 180)
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_accommodation_text_check' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_accommodation_text_check check (
+      coalesce(char_length(accommodation_name), 0) <= 200
+      and coalesce(char_length(accommodation_address), 0) <= 400
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_travelers_count_check' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_travelers_count_check check (travelers_count between 1 and 50);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_mobility_preferences_check' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_mobility_preferences_check check (
+      mobility_preferences <@ array['walk', 'public_transport', 'train', 'car', 'bike']::text[]
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_trip_preferences_check' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_trip_preferences_check check (jsonb_typeof(trip_preferences) = 'object');
   end if;
   if not exists (select 1 from pg_constraint where conname = 'trips_created_by_fkey' and conrelid = 'public.trips'::regclass) then
     alter table public.trips add constraint trips_created_by_fkey
@@ -1144,7 +1194,9 @@ grant select on public.profiles to authenticated;
 grant update (display_name) on public.profiles to authenticated;
 grant select, insert, delete on public.trips to authenticated;
 revoke update (created_by) on public.trips from authenticated;
-grant update (title, destination, start_date, end_date, primary_color, theme_mode)
+grant update (title, destination, start_date, end_date, primary_color, theme_mode,
+  destination_lat, destination_lng, has_accommodation, accommodation_name, accommodation_address,
+  accommodation_lat, accommodation_lng, travelers_count, mobility_preferences, trip_preferences)
   on public.trips to authenticated;
 grant select, insert, update, delete on public.trip_members,
   public.journal_posts, public.expenses, public.locations, public.documents,

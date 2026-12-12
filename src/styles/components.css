@@ -1,0 +1,45 @@
+/* En couche `components` : les utilitaires Tailwind restent prioritaires. */
+@layer components {
+  /* `.glass-card` est l'alias historique de la carte élevée. */
+  .ui-card,
+  .glass-card {
+    border: 1px solid var(--color-border);
+    background-color: var(--color-elevated);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .ui-card-sand {
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+  }
+
+  .ui-card-interactive {
+    transition: transform 0.3s var(--ease-soft), box-shadow 0.3s var(--ease-soft), border-color 0.3s var(--ease-soft);
+  }
+
+  .ui-card-interactive:hover {
+    transform: translateY(-3px);
+    border-color: var(--color-primary-border);
+    box-shadow: var(--shadow-md);
+  }
+
+  .hero-panel {
+    border: 1px solid rgb(var(--color-primary-rgb) / 0.18);
+    background:
+      radial-gradient(ellipse at 85% 0%, rgb(var(--color-primary-rgb) / 0.14), transparent 46%),
+      radial-gradient(ellipse at 0% 110%, rgb(var(--color-terracotta-rgb) / 0.1), transparent 50%),
+      var(--color-surface);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .ui-skeleton {
+    background: linear-gradient(90deg, var(--color-surface) 25%, rgb(var(--color-line-rgb) / 0.09) 45%, var(--color-surface) 65%);
+    background-size: 300% 100%;
+    animation: ui-shimmer 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes ui-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
