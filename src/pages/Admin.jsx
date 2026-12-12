@@ -3,6 +3,7 @@ import { BedDouble, BookHeart, ChevronRight, Compass, FileLock2, ListChecks, Loa
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAdminAuth } from "../auth/AdminAuth";
 import CreateTripModal from "../components/trips/CreateTripModal";
+import TripPlanStatus from "../components/trips/TripPlanGenerator";
 import Alert from "../components/ui/Alert";
 import AuthLayout from "../components/ui/AuthLayout";
 import Button from "../components/ui/Button";
@@ -124,6 +125,8 @@ function TripSettings({ tripContext }) {
   return (
     <div className="mx-auto max-w-4xl space-y-8">
       <SectionHeading eyebrow="Organisateur" title="Paramètres du voyage" description={`Réglages de « ${trip.title} ». Seul l'organisateur y a accès.`} />
+
+      <TripPlanStatus />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card padding="lg" className="space-y-4">

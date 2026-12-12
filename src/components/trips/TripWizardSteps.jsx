@@ -214,7 +214,39 @@ export function DestinationStep({ form, update, errors, suggestedTitle }) {
 
 /* ── Étape 2 — Hébergement ─────────────────────────────────────────────────── */
 
-export function AccommodationStep({ form, update, errors }) {
+/** Interrupteur de la génération automatique (lieux réels, photos, trajets) à l'enregistrement. */
+function AutoPlanSwitch({ form, update, isEditing }) {
+  const anchor = form.hasAccommodation ? "l'hébergement" : "la destination";
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={form.autoPlan}
+      onClick={() => update({ autoPlan: !form.autoPlan })}
+      className={cn(
+        "flex w-full items-center gap-4 rounded-2xl border p-4 text-left transition duration-200",
+        form.autoPlan ? "border-primary bg-primary-soft" : "border-line bg-elevated hover:border-line-strong",
+      )}
+    >
+      <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-xl", form.autoPlan ? "bg-primary text-primary-foreground" : "bg-surface text-muted")}>
+        <Sparkles size={20} aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-fg">
+          {isEditing ? `Actualiser les suggestions si ${anchor} change` : `Suggérer des lieux autour de ${anchor}`}
+        </span>
+        <span className="mt-0.5 block text-xs leading-5 text-muted">
+          Restaurants, visites et sorties réels (OpenStreetMap), photos publiques, prix indicatifs et temps de trajet. Lancé à l'enregistrement, en arrière-plan.
+        </span>
+      </span>
+      <span aria-hidden="true" className={cn("relative h-6 w-11 shrink-0 rounded-full transition", form.autoPlan ? "bg-primary" : "bg-line-strong")}>
+        <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-[#fff] shadow-soft-sm transition-all duration-200", form.autoPlan ? "left-[1.375rem]" : "left-0.5")} />
+      </span>
+    </button>
+  );
+}
+
+export function AccommodationStep({ form, update, errors, isEditing = false }) {
   const near = form.destinationLat != null && form.destinationLng != null ? { lat: form.destinationLat, lng: form.destinationLng } : null;
   const nearLat = near?.lat;
   const nearLng = near?.lng;
@@ -290,6 +322,8 @@ export function AccommodationStep({ form, update, errors }) {
           </p>
         </div>
       )}
+
+      <AutoPlanSwitch form={form} update={update} isEditing={isEditing} />
     </div>
   );
 }

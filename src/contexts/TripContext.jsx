@@ -19,7 +19,9 @@ export function TripContextProvider({ children }) {
   const [error, setError] = useState("");
   const requestId = useRef(0);
 
-  const refresh = useCallback(async () => {
+  // `silent` : recharge le voyage sans repasser par l'écran de chargement (ex. visuels générés).
+  const refresh = useCallback(async (options) => {
+    const silent = options?.silent === true;
     const currentRequest = ++requestId.current;
     if (authLoading) {
       setLoading(true);
@@ -47,10 +49,12 @@ export function TripContextProvider({ children }) {
       return;
     }
 
-    setLoading(true);
-    setError("");
-    setTrip(null);
-    setRole(null);
+    if (!silent) {
+      setLoading(true);
+      setError("");
+      setTrip(null);
+      setRole(null);
+    }
     const { data, error: tripError } = await supabase
       .from("trip_members")
       // `*` : les colonnes de détails (hébergement, mobilité…) sont lues si la base est migrée, sans erreur sinon.
@@ -60,6 +64,11 @@ export function TripContextProvider({ children }) {
       .maybeSingle();
 
     if (currentRequest !== requestId.current) return;
+    if (silent && (tripError || !data?.trip)) {
+      // Un échec silencieux garde le voyage affiché plutôt que de le remplacer par une erreur.
+      if (tripError) console.warn("Actualisation du voyage impossible.", tripError);
+      return;
+    }
     if (tripError) {
       setError(`Impossible de charger ce voyage : ${getErrorMessage(tripError)}`);
     } else if (!data?.trip) {

@@ -1,0 +1,90 @@
+import { useEffect, useRef } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowUpRight, CheckCircle2, RefreshCw, Sparkles, TriangleAlert, X } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { useTrip } from "../../contexts/TripContext";
+import useTripPlanGeneration from "../../hooks/useTripPlanGeneration";
+import { canContribute } from "../../utils/roles";
+import Button from "../ui/Button";
+import cn from "../ui/cn";
+
+function anchorLabel(trip) {
+  return trip?.hasAccommodation && (trip.accommodationName || trip.accommodationAddress) ? "l'hébergement" : "la destination";
+}
+
+/** Bouton « Générer / Actualiser autour de l'hébergement » : organisateur et voyageurs uniquement. */
+export function GeneratePlacesButton({ refreshLabel = false, size = "md", variant = "secondary", className = "" }) {
+  const { trip, tripId, role } = useTrip();
+  const { running, start } = useTripPlanGeneration(tripId);
+  if (!canContribute(role)) return null;
+  const target = anchorLabel(trip);
+  return (
+    <Button type="button" size={size} variant={variant} icon={refreshLabel ? RefreshCw : Sparkles} iconPosition="start" loading={running} className={className} onClick={() => void start()}>
+      {running ? "Recherche en cours…" : `${refreshLabel ? "Actualiser" : "Générer"} autour de ${target}`}
+    </Button>
+  );
+}
+
+function summary(result) {
+  const parts = [];
+  if (result.inserted > 0) parts.push(`${result.inserted} lieu${result.inserted > 1 ? "x" : ""} ajouté${result.inserted > 1 ? "s" : ""} autour de ${result.anchor === "accommodation" ? "l'hébergement" : "la destination"}`);
+  else parts.push("Aucun nouveau lieu ajouté");
+  if (result.removed > 0) parts.push(`${result.removed} ancienne${result.removed > 1 ? "s" : ""} suggestion${result.removed > 1 ? "s" : ""} remplacée${result.removed > 1 ? "s" : ""}`);
+  if (result.visualsUpdated) parts.push("visuels du voyage mis à jour");
+  return `${parts.join(" · ")}.`;
+}
+
+/**
+ * Indicateur de la génération automatique (lieux, photos, trajets) du voyage courant.
+ * Visible pendant la recherche, puis jusqu'à sa fermeture ; recharge les visuels du voyage à la fin.
+ */
+export default function TripPlanStatus({ className = "" }) {
+  const { trip, tripId, role, refresh } = useTrip();
+  const { job, running, start, dismiss } = useTripPlanGeneration(tripId);
+  const reduceMotion = useReducedMotion();
+  const { pathname } = useLocation();
+  const handledJob = useRef(null);
+
+  useEffect(() => {
+    if (job?.status !== "done" || handledJob.current === job.finishedAt) return;
+    handledJob.current = job.finishedAt;
+    if (job.result?.visualsUpdated) void refresh({ silent: true });
+  }, [job, refresh]);
+
+  if (!job) return null;
+  const explorePath = `/trip/${tripId}/explorer`;
+  const onExplore = pathname.startsWith(explorePath);
+
+  if (running) {
+    return (
+      <div role="status" aria-live="polite" className={cn("overflow-hidden rounded-2xl border border-primary-border bg-primary-soft p-4", className)}>
+        <p className="flex items-center gap-2 text-sm font-semibold text-fg"><Sparkles size={16} aria-hidden="true" className="shrink-0 text-primary" />Hans repère des lieux réels autour de {anchorLabel(trip)}…</p>
+        <p className="mt-1 text-xs leading-5 text-muted">Lieux OpenStreetMap, photos publiques, prix indicatifs et temps de trajet · généralement 20 à 60 secondes. Vous pouvez continuer à naviguer.</p>
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
+          {reduceMotion
+            ? <span className="block h-full w-1/3 animate-pulse rounded-full bg-primary" />
+            : <motion.span className="block h-full w-1/3 rounded-full bg-primary" initial={{ x: "-100%" }} animate={{ x: "300%" }} transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }} />}
+        </div>
+      </div>
+    );
+  }
+
+  const failed = job.status === "error";
+  const warnings = job.result?.warnings ?? [];
+  return (
+    <div role={failed ? "alert" : "status"} className={cn("flex items-start gap-3 rounded-2xl border p-4 text-sm leading-6", failed ? "border-transparent bg-[var(--color-danger-soft)] text-rose-200" : "border-line bg-surface text-slate-300", className)}>
+      {failed ? <TriangleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0" /> : <CheckCircle2 size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />}
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-fg">{failed ? "La génération des suggestions a échoué." : summary(job.result)}</p>
+        {failed && <p className="mt-0.5">{job.error}</p>}
+        {!failed && !job.result?.usedAi && job.result?.inserted > 0 && <p className="mt-0.5 text-xs text-muted">Sélection automatique (sans IA) : descriptions et prix restent sommaires.</p>}
+        {warnings.length > 0 && <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+        <div className="mt-2 flex flex-wrap gap-2">
+          {!failed && !onExplore && job.result?.inserted > 0 && <Button as={Link} to={explorePath} size="sm" variant="soft" icon={ArrowUpRight}>Voir les lieux</Button>}
+          {failed && canContribute(role) && <Button type="button" size="sm" variant="secondary" icon={RefreshCw} iconPosition="start" onClick={() => void start()}>Réessayer</Button>}
+        </div>
+      </div>
+      <button type="button" onClick={dismiss} aria-label="Fermer" className="rounded-lg p-1 text-muted transition hover:bg-elevated hover:text-fg"><X size={16} aria-hidden="true" /></button>
+    </div>
+  );
+}

@@ -2,6 +2,7 @@ import { BedDouble, Compass, MapPin, Martini, Sparkles, Utensils } from "lucide-
 import { Link } from "react-router-dom";
 import { buildRecommendationContext } from "../../../utils/recommendationContext";
 import Badge from "../../ui/Badge";
+import { GeneratePlacesButton } from "../../trips/TripPlanGenerator";
 import BentoTile from "./BentoTile";
 
 const categories = [
@@ -44,6 +45,10 @@ export default function RecommendationsTile({ trip, role, recommendations = [] }
           );
         })}
       </ul>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <GeneratePlacesButton size="sm" variant="soft" />
+        <Link to={`/trip/${trip.id}/explorer`} className="text-xs font-semibold text-primary">Voir les lieux du voyage</Link>
+      </div>
       {!fromHotel && role === "admin" && (
         <p className="mt-3 text-xs leading-5 text-muted">
           <Link to={`/trip/${trip.id}/admin`} className="font-semibold text-primary">Ajoutez l'hébergement</Link> pour des suggestions au plus près.

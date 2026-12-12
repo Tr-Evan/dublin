@@ -62,6 +62,11 @@ create table if not exists public.trips (
   travelers_count integer not null default 1,
   mobility_preferences text[] not null default '{}',
   trip_preferences jsonb not null default '{}'::jsonb,
+  -- Visuels d'ambiance et horodatage de la génération automatique (Edge Function generate-trip-plan).
+  hero_image_url text,
+  banner_image_url text,
+  hero_image_attribution text,
+  auto_plan_generated_at timestamptz,
   created_by uuid references public.profiles (id) on delete set null default auth.uid(),
   created_at timestamptz not null default now(),
   constraint trips_date_range_check check (end_date >= start_date),
@@ -150,6 +155,16 @@ create table if not exists public.places (
   details jsonb not null default '[]'::jsonb,
   note text not null default '',
   accent text not null default 'mint',
+  -- Lieux suggérés automatiquement (OpenStreetMap / Wikimedia) : position, trajet depuis l'hébergement, photo publique.
+  image_url text,
+  image_attribution text,
+  latitude double precision,
+  longitude double precision,
+  distance_meters integer,
+  travel_duration_minutes integer,
+  travel_mode text,
+  google_maps_url text,
+  is_auto_generated boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (trip_id, id)
@@ -216,7 +231,11 @@ alter table public.trips
   add column if not exists accommodation_lng double precision,
   add column if not exists travelers_count integer not null default 1,
   add column if not exists mobility_preferences text[] not null default '{}',
-  add column if not exists trip_preferences jsonb not null default '{}'::jsonb;
+  add column if not exists trip_preferences jsonb not null default '{}'::jsonb,
+  add column if not exists hero_image_url text,
+  add column if not exists banner_image_url text,
+  add column if not exists hero_image_attribution text,
+  add column if not exists auto_plan_generated_at timestamptz;
 alter table public.trips alter column primary_color set default '#6366f1';
 alter table public.trips alter column theme_mode set default 'light';
 alter table public.trips alter column created_by set default auth.uid();
@@ -291,6 +310,15 @@ alter table public.places
   add column if not exists details jsonb not null default '[]'::jsonb,
   add column if not exists note text not null default '',
   add column if not exists accent text not null default 'mint',
+  add column if not exists image_url text,
+  add column if not exists image_attribution text,
+  add column if not exists latitude double precision,
+  add column if not exists longitude double precision,
+  add column if not exists distance_meters integer,
+  add column if not exists travel_duration_minutes integer,
+  add column if not exists travel_mode text,
+  add column if not exists google_maps_url text,
+  add column if not exists is_auto_generated boolean not null default false,
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
 
@@ -532,6 +560,33 @@ begin
   if not exists (select 1 from pg_constraint where conname = 'trips_trip_preferences_check' and conrelid = 'public.trips'::regclass) then
     alter table public.trips add constraint trips_trip_preferences_check check (jsonb_typeof(trip_preferences) = 'object');
   end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_visual_urls_check' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_visual_urls_check check (
+      (hero_image_url is null or (hero_image_url ~ '^https://' and char_length(hero_image_url) <= 2000))
+      and (banner_image_url is null or (banner_image_url ~ '^https://' and char_length(banner_image_url) <= 2000))
+      and coalesce(char_length(hero_image_attribution), 0) <= 300
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'places_coordinates_check' and conrelid = 'public.places'::regclass) then
+    alter table public.places add constraint places_coordinates_check check (
+      (latitude is null and longitude is null)
+      or (latitude between -90 and 90 and longitude between -180 and 180)
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'places_travel_check' and conrelid = 'public.places'::regclass) then
+    alter table public.places add constraint places_travel_check check (
+      (travel_mode is null or travel_mode in ('walking', 'transit', 'driving', 'cycling'))
+      and (distance_meters is null or distance_meters >= 0)
+      and (travel_duration_minutes is null or travel_duration_minutes >= 0)
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'places_external_urls_check' and conrelid = 'public.places'::regclass) then
+    alter table public.places add constraint places_external_urls_check check (
+      (image_url is null or (image_url ~ '^https://' and char_length(image_url) <= 2000))
+      and (google_maps_url is null or (google_maps_url ~ '^https://www\.google\.com/maps/' and char_length(google_maps_url) <= 2000))
+      and coalesce(char_length(image_attribution), 0) <= 300
+    );
+  end if;
   if not exists (select 1 from pg_constraint where conname = 'trips_created_by_fkey' and conrelid = 'public.trips'::regclass) then
     alter table public.trips add constraint trips_created_by_fkey
       foreign key (created_by) references public.profiles (id) on delete set null;
@@ -685,6 +740,7 @@ create index if not exists journal_posts_trip_created_idx on public.journal_post
 create index if not exists expenses_trip_date_idx on public.expenses (trip_id, expense_date desc);
 create index if not exists documents_trip_created_idx on public.documents (trip_id, created_at desc);
 create index if not exists places_trip_kind_name_idx on public.places (trip_id, kind, name);
+create index if not exists places_trip_auto_generated_idx on public.places (trip_id) where is_auto_generated;
 create index if not exists day_schedule_trip_date_order_idx on public.day_schedule (trip_id, visit_date, sort_order);
 create index if not exists departure_checklist_trip_order_idx on public.departure_checklist (trip_id, sort_order, created_at);
 create index if not exists trip_invitations_trip_id_idx on public.trip_invitations (trip_id);
@@ -821,6 +877,11 @@ for each row execute function public.add_trip_creator_as_admin();
 
 drop trigger if exists profiles_set_updated_at on public.profiles;
 create trigger profiles_set_updated_at before update on public.profiles
+for each row execute function public.set_updated_at();
+
+-- Une suggestion automatique retouchée (updated_at <> created_at) n'est jamais supprimée par une actualisation.
+drop trigger if exists places_set_updated_at on public.places;
+create trigger places_set_updated_at before update on public.places
 for each row execute function public.set_updated_at();
 
 drop trigger if exists on_auth_user_created on auth.users;
@@ -1196,7 +1257,8 @@ grant select, insert, delete on public.trips to authenticated;
 revoke update (created_by) on public.trips from authenticated;
 grant update (title, destination, start_date, end_date, primary_color, theme_mode,
   destination_lat, destination_lng, has_accommodation, accommodation_name, accommodation_address,
-  accommodation_lat, accommodation_lng, travelers_count, mobility_preferences, trip_preferences)
+  accommodation_lat, accommodation_lng, travelers_count, mobility_preferences, trip_preferences,
+  hero_image_url, banner_image_url, hero_image_attribution)
   on public.trips to authenticated;
 grant select, insert, update, delete on public.trip_members,
   public.journal_posts, public.expenses, public.locations, public.documents,

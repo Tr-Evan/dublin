@@ -11,6 +11,7 @@ import InstallCard from "../components/home/dashboard/InstallCard";
 import MemoryTile from "../components/home/dashboard/MemoryTile";
 import ProgrammeTile from "../components/home/dashboard/ProgrammeTile";
 import RecommendationsTile from "../components/home/dashboard/RecommendationsTile";
+import TripPlanStatus from "../components/trips/TripPlanGenerator";
 import { fillRows, WIDGET_IDS, WIDGETS } from "../components/home/dashboard/widgets";
 import Button from "../components/ui/Button";
 import EmptyState from "../components/ui/EmptyState";
@@ -58,6 +59,7 @@ export default function Home() {
   return (
     <div className="space-y-4 pb-6">
       <HeroTile trip={trip} role={role} status={status} />
+      <TripPlanStatus />
 
       <div className="flex justify-end">
         <Button type="button" variant="ghost" size="sm" icon={SlidersHorizontal} iconPosition="start" aria-haspopup="dialog" onClick={() => setCustomizing(true)}>

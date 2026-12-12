@@ -8,6 +8,7 @@ import cn from "../ui/cn";
 import { AccommodationStep, AppearanceStep, DestinationStep, TravelersStep } from "./TripWizardSteps";
 import { supabase } from "../../services/supabaseClient";
 import { createTrip, updateTrip } from "../../services/tripService";
+import { startTripPlanGeneration } from "../../services/tripPlanService";
 import { useAdminAuth } from "../../auth/AdminAuth";
 import getErrorMessage from "../../utils/getErrorMessage";
 import { clampTravelers, hasTripDetailsColumns, readTripDetails, travelersForStyle, travelStyleForCount } from "../../utils/tripDetails";
@@ -50,7 +51,23 @@ function initialForm(trip) {
     ...details,
     // Nouveau voyage : les modes de déplacement sont un choix explicite, pas une valeur par défaut.
     mobilityPreferences: trip ? details.mobilityPreferences : [],
+    // Génération automatique des lieux et visuels (non enregistré : action ponctuelle).
+    autoPlan: true,
   };
+}
+
+/** Empreinte du point d'ancrage des suggestions : un changement relance la génération en édition. */
+function anchorSignature(source) {
+  return JSON.stringify([
+    (source.destination ?? "").trim(),
+    source.destinationLat ?? null,
+    source.destinationLng ?? null,
+    Boolean(source.hasAccommodation),
+    source.hasAccommodation ? (source.accommodationName ?? "").trim() : "",
+    source.hasAccommodation ? (source.accommodationAddress ?? "").trim() : "",
+    source.hasAccommodation ? source.accommodationLat ?? null : null,
+    source.hasAccommodation ? source.accommodationLng ?? null : null,
+  ]);
 }
 
 function validateStep(step, form) {
@@ -131,6 +148,7 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
   const reduceMotion = useReducedMotion();
   const isEditing = Boolean(trip);
   const [form, setForm] = useState(() => initialForm(trip));
+  const [initialAnchor] = useState(() => anchorSignature(initialForm(trip)));
   const [step, setStep] = useState(() => Math.min(Math.max(0, initialStep), LAST_STEP));
   const [direction, setDirection] = useState(1);
   // En édition, toutes les étapes sont accessibles d'emblée.
@@ -247,6 +265,14 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
         toast("Voyage enregistré, mais pas l'hébergement ni les préférences : la base de données doit d'abord être mise à jour.", { tone: "info", duration: 7000 });
       }
 
+      // Suggestions automatiques : à la création, ou quand la destination / l'hébergement change.
+      // La génération continue en arrière-plan ; son indicateur s'affiche sur la page du voyage.
+      const anchorChanged = anchorSignature(form) !== initialAnchor;
+      if (form.autoPlan && savedTrip.extendedSaved && (!isEditing || anchorChanged)) {
+        const destinationChanged = isEditing && form.destination.trim() !== (trip.destination ?? "").trim();
+        void startTripPlanGeneration(savedTrip.id, { refreshVisuals: destinationChanged });
+      }
+
       if (isEditing) await onUpdated(savedTrip.id, values);
       else onCreated(savedTrip.id);
     } catch (submitError) {
@@ -303,7 +329,7 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
               transition={{ duration: reduceMotion ? 0.12 : 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
               {step === 0 && <DestinationStep {...stepProps} suggestedTitle={suggestedTitle} />}
-              {step === 1 && <AccommodationStep {...stepProps} />}
+              {step === 1 && <AccommodationStep {...stepProps} isEditing={isEditing} />}
               {step === 2 && <TravelersStep {...stepProps} setTravelers={setTravelers} setTravelStyle={setTravelStyle} />}
               {step === 3 && <AppearanceStep {...stepProps} />}
             </motion.div>

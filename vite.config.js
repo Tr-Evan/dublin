@@ -25,6 +25,16 @@ export default defineConfig({
             },
           },
           {
+            // Fond de carte clair/sombre de la page Explorer (CARTO, sans clé).
+            urlPattern: /^https:\/\/[a-d]\.basemaps\.cartocdn\.com\/(light|dark)_all\//,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "heyhans-carto-tiles",
+              expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 14 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
             urlPattern: /^https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/tile\/\d+\/\d+\/\d+/i,
             handler: "CacheFirst",
             options: {
@@ -49,6 +59,16 @@ export default defineConfig({
             options: {
               cacheName: "heyhans-landing-photos",
               expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            // Photos publiques des lieux suggérés et visuels du voyage (Wikimedia, Pexels, Unsplash).
+            urlPattern: /^https:\/\/((upload|thumb)\.wikimedia\.org|images\.pexels\.com|images\.unsplash\.com)\//,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "heyhans-place-photos",
+              expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 },
               cacheableResponse: { statuses: [0, 200] },
             },
           },

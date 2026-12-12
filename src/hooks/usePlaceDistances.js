@@ -26,8 +26,13 @@ export default function usePlaceDistances(places, { locate = false } = {}) {
   const [resolved, setResolved] = useState({});
 
   const entries = useMemo(() => (near
-    ? places.map((place) => ({ place, key: getPlaceGeocodeKey(place, near), known: getKnownPlaceCoordinates(place, near) }))
-    : []), [places, near]);
+    // Lieux suggérés : coordonnées OpenStreetMap enregistrées, aucun géocodage nécessaire.
+    ? places.map((place) => ({ place, key: getPlaceGeocodeKey(place, near), known: toCoordinates(place.latitude, place.longitude) ?? getKnownPlaceCoordinates(place, near) }))
+    // Zone inconnue : seules les coordonnées déjà enregistrées sont utilisables.
+    : places.flatMap((place) => {
+      const known = toCoordinates(place.latitude, place.longitude);
+      return known ? [{ place, key: `stored:${place.id}`, known }] : [];
+    })), [places, near]);
 
   // Clé stable : un rafraîchissement des adresses ne relance pas la file si rien n'est nouveau.
   const pendingKey = enabled

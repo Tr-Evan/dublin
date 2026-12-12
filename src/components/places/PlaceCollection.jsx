@@ -23,7 +23,7 @@ export default function PlaceCollection({ kind, heading, loadingLabel, emptyLabe
   const { places, loading, error, refresh } = usePlaces(kind);
   const { schedule, refresh: refreshSchedule } = useSchedule();
   const actions = usePlaceActions({ refreshPlaces: refresh, refreshSchedule });
-  const { proximity } = usePlaceDistances(places);
+  const { proximity, coordinates, hotel } = usePlaceDistances(places);
   const scheduleByPlace = useMemo(() => new Map(schedule.map((item) => [item.place_id, item])), [schedule]);
   // null : tiroir fermé · { place: null } : ajout · { place } : modification.
   const [editor, setEditor] = useState(null);
@@ -46,7 +46,7 @@ export default function PlaceCollection({ kind, heading, loadingLabel, emptyLabe
       <div className={`grid gap-4 ${gridClass}`}>
         {places.map((place, index) => (
           <motion.div key={place.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.05, 0.3) }} className="flex flex-col gap-2">
-            <div className="flex-1"><PlaceCard place={place} proximity={proximity.get(place.id)?.label} /></div>
+            <div className="flex-1"><PlaceCard place={place} proximity={proximity.get(place.id)} hotel={hotel} point={coordinates.get(place.id)} /></div>
             <PlaceControls place={place} activity={scheduleByPlace.get(place.id)} actions={actions} canWrite={canWrite} onEdit={() => setEditor({ place })} />
           </motion.div>
         ))}

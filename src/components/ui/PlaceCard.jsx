@@ -1,68 +1,88 @@
 import { useState } from "react";
-import { ArrowUpRight, BedDouble, Bus,Clock3, ExternalLink, Footprints, MapPin, Navigation, TramFront, ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Clock3, ExternalLink, ImageOff, MapPin, Navigation, Route, Tag } from "lucide-react";
+import { getGoogleMapsUrl, getPriceInfo, getTravelInfo, safeExternalUrl } from "../../utils/placeTravel";
 import Badge from "./Badge";
 import Button from "./Button";
 import Card from "./Card";
 import ImageGallery from "./ImageGallery";
+import cn from "./cn";
 
 const toneFor = (accent) => ({ mint: "mint", amber: "amber", rose: "rose" }[accent] ?? "mint");
 
-function safeExternalUrl(value) {
-  try {
-    const url = new URL(value);
-    return ["https:", "http:"].includes(url.protocol) ? url.href : "";
-  } catch {
-    return "";
-  }
+/** Prix mis en avant : « Gratuit » en vert, sinon le tarif renseigné. */
+export function PriceTag({ price, className }) {
+  if (!price) return null;
+  return (
+    <span className={cn(
+      "inline-flex w-fit max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold leading-4",
+      price.free ? "bg-[var(--color-success-soft)] text-[color:var(--color-success-text)]" : "bg-primary-soft text-primary",
+      className,
+    )}>
+      <Tag size={13} aria-hidden="true" className="shrink-0" />
+      <span className="truncate">{price.label}</span>
+    </span>
+  );
 }
 
-export default function PlaceCard({ place, proximity }) {
+/** Trajet depuis l'hébergement : « 11 min à pied · 850 m ». */
+export function TravelTag({ travel, className }) {
+  if (!travel) return null;
+  const Icon = travel.icon;
+  return (
+    <span title={travel.estimated ? "Estimation à vol d'oiseau depuis l'hébergement" : "Trajet depuis l'hébergement"} className={cn("inline-flex w-fit max-w-full items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs font-semibold leading-4 text-fg", className)}>
+      <Icon size={14} aria-hidden="true" className="shrink-0 text-primary" />
+      <span className="truncate">{travel.label}</span>
+    </span>
+  );
+}
+
+/** Fiche complète d'une adresse. `proximity` : `{ meters, label }` depuis l'hébergement (ou l'ancien libellé). */
+export default function PlaceCard({ place, proximity, hotel = null, point = null }) {
   const [expanded, setExpanded] = useState(false);
-  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.mapQuery ?? place.name)}`;
+  const proximityValue = typeof proximity === "string" ? { label: proximity } : proximity;
+  const travel = getTravelInfo(place, proximityValue);
+  const price = getPriceInfo(place);
+  const mapsUrl = getGoogleMapsUrl(place, { hotel, point });
   const tone = toneFor(place.accent);
-  const transportMode = place.transportDetails?.mode?.toLocaleLowerCase("fr");
-  const TransportIcon = transportMode?.includes("bus")
-    ? Bus
-    : transportMode?.includes("luas") || transportMode?.includes("tram")
-      ? TramFront
-      : Footprints;
-  const transportModeLabel = transportMode === "marche" ? "À pied" : place.transportDetails?.mode;
   const bookingLink = safeExternalUrl(place.bookingLink);
   const officialWebsite = safeExternalUrl(place.officialWebsite);
+  const images = place.imageUrls?.length ? place.imageUrls : place.imageUrl ? [place.imageUrl] : [];
+  // Second tarif (ex. fourchette + détail) affiché seulement s'il apporte une information.
+  const secondaryPrice = [place.price, place.priceRange].map((value) => value?.trim()).find((value) => value && value !== price?.label && !price?.free);
 
   return (
     <Card as="article" padding="lg" interactive className="flex h-full flex-col">
-      <div className="mb-4"><ImageGallery images={place.imageUrls ?? (place.imageUrl ? [place.imageUrl] : [])} label={place.name} className="h-40" /></div>
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <Badge tone={tone}>{place.category}</Badge>
-        <span className="text-right text-xs text-muted">{place.distance}</span>
+      <div className="mb-4">
+        {images.length
+          ? <ImageGallery images={images} label={place.name} className="h-44" />
+          : <div className="grid h-44 place-items-center rounded-2xl bg-gradient-to-br from-primary/15 via-surface to-terracotta/15 text-muted"><span className="flex flex-col items-center gap-2 text-xs font-medium"><ImageOff size={22} aria-hidden="true" />Pas encore de photo</span></div>}
+        {place.imageAttribution && !place.imagePaths?.length && <p className="mt-1 text-right text-[10px] leading-4 text-muted">{place.imageAttribution}</p>}
       </div>
-      <h3 className="text-xl font-semibold tracking-tight text-white">{place.name}</h3>
-      {place.priceRange && <p className="mt-2 inline-flex w-fit max-w-full rounded-full border border-primary/30 bg-primary px-3 py-1.5 text-xs font-semibold leading-4 text-primary-foreground">{place.priceRange}</p>}
-      <p className="mt-2 text-sm leading-6 text-slate-400">{place.description}</p>
-      {proximity && <p className="mt-3 flex items-center gap-2 text-xs font-semibold text-primary" title="Estimation à vol d'oiseau"><BedDouble size={14} aria-hidden="true" />{proximity} de l'hébergement</p>}
 
-      {place.transportDetails && (
-        <div className="mt-4 flex items-start gap-2 rounded-2xl bg-surface p-3">
-          <TransportIcon size={17} className="mt-0.5 shrink-0 text-mint" aria-hidden="true" />
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-slate-200">
-              {transportModeLabel}
-              {place.transportDetails.duration != null && place.transportDetails.duration !== "" && ` · ${place.transportDetails.duration} min`}
-            </p>
-            {place.transportDetails.route && <p className="mt-1 text-xs leading-5 text-slate-400">{place.transportDetails.route}</p>}
-          </div>
+      <div className="mb-3 flex items-start justify-between gap-3">
+        {place.category ? <Badge tone={tone}>{place.category}</Badge> : <span />}
+        {travel?.estimated && proximityValue?.label && <span className="text-right text-[11px] text-muted">à vol d'oiseau</span>}
+      </div>
+      <h3 className="text-xl font-semibold tracking-tight text-fg">{place.name}</h3>
+      {place.isAutoGenerated && <p className="mt-1 text-[11px] font-medium text-muted">Suggestion automatique · données OpenStreetMap</p>}
+
+      {(travel || price) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <TravelTag travel={travel} />
+          <PriceTag price={price} />
         </div>
       )}
 
-      <div className="mt-5 space-y-3 border-y border-line py-4">
-        <p className="flex items-start gap-2 text-sm text-slate-300"><MapPin size={16} className="mt-0.5 shrink-0 text-mint" />{place.address}</p>
-        <p className="flex items-start gap-2 text-sm font-medium text-white"><Clock3 size={16} className="mt-0.5 shrink-0 text-mint" />{place.openingHours}</p>
-        <div className="flex flex-wrap gap-2">
-          <Badge tone="neutral">{place.price}</Badge>
-          {place.travel && <Badge tone="neutral">{place.travel}</Badge>}
+      {place.description && <p className="mt-3 text-sm leading-6 text-muted">{place.description}</p>}
+      {place.transportDetails?.route && <p className="mt-3 flex items-start gap-2 rounded-2xl bg-surface px-3 py-2.5 text-xs leading-5 text-slate-400"><Route size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />{place.transportDetails.route}</p>}
+
+      {(place.address || place.openingHours || secondaryPrice) && (
+        <div className="mt-5 space-y-3 border-y border-line py-4">
+          {place.address && <p className="flex items-start gap-2 text-sm text-slate-300"><MapPin size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-mint" />{place.address}</p>}
+          {place.openingHours && <p className="flex items-start gap-2 text-sm font-medium text-fg"><Clock3 size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-mint" />{place.openingHours}</p>}
+          {secondaryPrice && <p className="flex items-start gap-2 text-sm text-slate-300"><Tag size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-mint" />{secondaryPrice}</p>}
         </div>
-      </div>
+      )}
 
       {place.note && <p className="mt-4 rounded-2xl bg-surface px-4 py-3 text-xs leading-5 text-slate-400">{place.note}</p>}
 
@@ -75,7 +95,7 @@ export default function PlaceCard({ place, proximity }) {
             onClick={() => setExpanded((value) => !value)}
           >
             {place.detailsLabel ?? "Voir les détails"}
-            <ChevronDown size={16} className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
+            <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
           </button>
           {expanded && (
             <ul className="mt-2 space-y-3 border-t border-line pt-3">
@@ -93,14 +113,10 @@ export default function PlaceCard({ place, proximity }) {
         </div>
       )}
 
-      <div className="mt-auto pt-5">
-        <Button href={mapsUrl} icon={Navigation} target="_blank" rel="noopener noreferrer" className="w-full">Y aller</Button>
-        {(bookingLink || officialWebsite) && (
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            {bookingLink && <Button href={bookingLink} icon={ExternalLink} variant="secondary" target="_blank" rel="noopener noreferrer" className="w-full">Réserver</Button>}
-            {officialWebsite && <Button href={officialWebsite} icon={ArrowUpRight} variant="secondary" target="_blank" rel="noopener noreferrer" className="w-full">Site officiel</Button>}
-          </div>
-        )}
+      <div className="mt-auto grid gap-2 pt-5 sm:grid-cols-2">
+        <Button href={mapsUrl} icon={Navigation} iconPosition="start" target="_blank" rel="noopener noreferrer" className={cn("w-full", !officialWebsite && "sm:col-span-2")}>Google Maps</Button>
+        {officialWebsite && <Button href={officialWebsite} icon={ArrowUpRight} variant="secondary" target="_blank" rel="noopener noreferrer" className="w-full">Site officiel</Button>}
+        {bookingLink && <Button href={bookingLink} icon={ExternalLink} variant="secondary" target="_blank" rel="noopener noreferrer" className="w-full sm:col-span-2">Réserver</Button>}
       </div>
     </Card>
   );

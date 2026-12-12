@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { BedDouble, CalendarDays, MapPin, Plus, UserPlus, Users } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -11,9 +12,20 @@ export default function HeroTile({ trip, role, status }) {
   const duration = daysBetween(trip.start_date, trip.end_date) + 1;
   const hasHotel = trip.hasAccommodation && Boolean(trip.accommodationName || trip.accommodationAddress);
   const base = `/trip/${trip.id}`;
+  // Visuel d'ambiance posé par la génération automatique ; masqué s'il ne se charge pas.
+  const heroImage = trip.hero_image_url || trip.banner_image_url || "";
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => setImageFailed(false), [heroImage]);
+  const showImage = Boolean(heroImage) && !imageFailed;
 
   return (
     <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45 }} className="hero-panel relative overflow-hidden rounded-[2rem] p-6 sm:p-10">
+      {showImage && (
+        <div aria-hidden="true" className="absolute inset-0">
+          <img src={heroImage} alt="" onError={() => setImageFailed(true)} className="h-full w-full object-cover" />
+          <div className="absolute inset-0" style={{ background: "linear-gradient(to top, var(--color-surface) 30%, color-mix(in srgb, var(--color-surface) 78%, transparent) 62%, color-mix(in srgb, var(--color-surface) 30%, transparent))" }} />
+        </div>
+      )}
       <div aria-hidden="true" className="absolute -right-16 -top-24 h-80 w-80 rounded-full bg-mint/[0.09] blur-3xl" />
       <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
@@ -48,6 +60,7 @@ export default function HeroTile({ trip, role, status }) {
           {organiser && <Button as={Link} to={`${base}/share`} icon={UserPlus} iconPosition="start">Inviter &amp; partager</Button>}
         </div>
       </div>
+      {showImage && trip.hero_image_attribution && <p className="relative mt-6 text-right text-[10px] leading-4 text-muted">{trip.hero_image_attribution}</p>}
     </motion.section>
   );
 }
