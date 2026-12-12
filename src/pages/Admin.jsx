@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { BedDouble, BookHeart, ChevronRight, Compass, FileLock2, ListChecks, LoaderCircle, LogIn, LogOut, Pencil, QrCode, Trash2, UserRound, Users, Wallet } from "lucide-react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { BedDouble, BookHeart, ChevronRight, Compass, FileLock2, ListChecks, LoaderCircle, LogIn, LogOut, Pencil, QrCode, Trash2, UserPlus, UserRound, Users, Wallet } from "lucide-react";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useAdminAuth } from "../auth/AdminAuth";
+import VerifyEmailNotice from "../components/auth/VerifyEmailNotice";
 import CreateTripModal from "../components/trips/CreateTripModal";
 import TripPlanStatus from "../components/trips/TripPlanGenerator";
 import Alert from "../components/ui/Alert";
@@ -10,17 +11,19 @@ import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import { Input } from "../components/ui/Field";
 import SectionHeading from "../components/ui/SectionHeading";
+import Tabs from "../components/ui/Tabs";
 import { useToast } from "../components/ui/Toast";
 import { useTrip } from "../contexts/TripContext";
 import useSignOut from "../hooks/useSignOut";
-import { hasSupabaseConfig } from "../services/supabaseClient";
+import { hasSupabaseConfig, supabase } from "../services/supabaseClient";
 import { deleteTrip as deleteTripRecord } from "../services/tripService";
+import getAuthErrorMessage, { EMAIL_TAKEN_MESSAGE, MIN_PASSWORD_LENGTH, isEmailNotConfirmed } from "../utils/getAuthErrorMessage";
 import getErrorMessage from "../utils/getErrorMessage";
 
 /*
  * Route `/trip/:tripId/admin` : paramètres du voyage (organisateur).
  * L'ajout et l'édition de contenu vivent dans chaque module (Explorer, Carnet, Coffre-fort, Checklist).
- * Route `/admin` : connexion au compte.
+ * Route `/admin` : connexion ou création de compte (`?mode=signup`).
  */
 
 const signInHighlights = [
@@ -29,32 +32,72 @@ const signInHighlights = [
   { icon: FileLock2, title: "Billets hors ligne", text: "Disponibles même en mode avion." },
 ];
 
-function SignInForm({ onSignIn, authError }) {
+function AuthForm({ mode, onModeChange, onSignIn, authError }) {
+  const signingUp = mode === "signup";
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // `null` ou { justSignedUp } : attente de la confirmation de l'adresse.
+  const [verification, setVerification] = useState(null);
+  const redirectTo = `${window.location.origin}/`;
+
+  function changeMode(next) {
+    setError("");
+    setVerification(null);
+    onModeChange(next);
+  }
+
+  async function signUp() {
+    const name = displayName.replace(/\s+/g, " ").trim();
+    if (!name) throw new Error("Indiquez le nom à afficher.");
+    if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`Le mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères.`);
+    const { data, error: signUpError } = await supabase.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { display_name: name }, emailRedirectTo: redirectTo },
+    });
+    if (signUpError) throw signUpError;
+    // Avec « Confirm email », Supabase masque un compte existant : succès sans aucune identité.
+    if (data.user?.identities?.length === 0) throw new Error(EMAIL_TAKEN_MESSAGE);
+    if (!data.session) setVerification({ justSignedUp: true });
+  }
+
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await onSignIn(email, password);
-    } catch (signInError) {
-      setError(getErrorMessage(signInError));
+      if (signingUp) await signUp();
+      else await onSignIn(email, password);
+    } catch (submitError) {
+      if (isEmailNotConfirmed(submitError)) setVerification({ justSignedUp: false });
+      else setError(getAuthErrorMessage(submitError));
     } finally {
       setBusy(false);
     }
   }
+
+  const shownError = error || (!signingUp && authError ? getAuthErrorMessage(authError) : "");
+
   return (
     <AuthLayout eyebrow="HeyHans" title="Vos voyages vous attendent" description="Votre concierge de voyage personnel : programme, carnet, budget et billets au même endroit." highlights={signInHighlights}>
-      <form onSubmit={submit} className="space-y-4">
-        <h2 className="text-xl font-semibold text-fg">Connexion à votre compte</h2>
-        <Input label="Adresse e-mail" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
-        <Input label="Mot de passe" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
-        {(error || authError) && <Alert tone="error">{error || authError}</Alert>}
-        <Button type="submit" className="w-full" icon={LogIn} loading={busy}>{busy ? "Connexion…" : "Se connecter"}</Button>
-      </form>
+      {verification ? (
+        <VerifyEmailNotice email={email.trim()} redirectTo={redirectTo} justSignedUp={verification.justSignedUp} onBack={() => changeMode("signin")} />
+      ) : (
+        <>
+          <Tabs label="Mode d’authentification" value={mode} onChange={changeMode} items={[{ value: "signin", label: "Connexion" }, { value: "signup", label: "Créer un compte" }]} />
+          <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">
+            <h2 className="text-xl font-semibold text-fg">{signingUp ? "Créez votre compte" : "Connexion à votre compte"}</h2>
+            {signingUp && <Input label="Nom affiché" autoComplete="nickname" maxLength={80} required value={displayName} onChange={(event) => setDisplayName(event.target.value)} />}
+            <Input label="Adresse e-mail" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+            <Input label={signingUp ? `Mot de passe (${MIN_PASSWORD_LENGTH} caractères minimum)` : "Mot de passe"} type="password" autoComplete={signingUp ? "new-password" : "current-password"} required value={password} onChange={(event) => setPassword(event.target.value)} />
+            {shownError && <Alert tone="error">{shownError}</Alert>}
+            <Button type="submit" className="w-full" icon={signingUp ? UserPlus : LogIn} loading={busy}>{busy ? "Veuillez patienter…" : signingUp ? "Créer mon compte" : "Se connecter"}</Button>
+          </form>
+        </>
+      )}
     </AuthLayout>
   );
 }
@@ -168,10 +211,14 @@ function TripSettings({ tripContext }) {
 export default function Admin() {
   const tripContext = useTrip();
   const auth = useAdminAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const mode = searchParams.get("mode") === "signup" ? "signup" : "signin";
 
   if (!hasSupabaseConfig) return <Card padding="lg" className="mx-auto max-w-xl"><h1 className="text-2xl font-semibold text-fg">Configurez Supabase</h1><p className="mt-3 text-sm leading-6 text-muted">Créez un fichier .env à partir de .env.example, renseignez l'URL du projet et sa clé anon, puis exécutez supabase/schema.sql.</p></Card>;
   if (auth.loading) return <div className="flex items-center justify-center gap-3 py-24 text-sm text-slate-300"><LoaderCircle size={19} className="animate-spin text-mint" />Vérification de la session…</div>;
-  if (!auth.session) return <SignInForm onSignIn={auth.signIn} authError={auth.error} />;
+  if (!auth.session) return <AuthForm mode={mode} onModeChange={(next) => setSearchParams(next === "signup" ? { mode: next } : {}, { replace: true })} onSignIn={auth.signIn} authError={auth.error} />;
+  // Inscription sans confirmation d'e-mail : la session est ouverte, direction les voyages.
+  if (mode === "signup" && !tripContext) return <Navigate to="/" replace />;
   if (!tripContext) {
     return (
       <div className="mx-auto max-w-xl space-y-4">

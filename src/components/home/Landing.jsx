@@ -143,7 +143,7 @@ function Hero() {
           HeyHans réunit ce qui compte pendant un voyage : les bonnes adresses autour de votre hébergement, le carnet de bord partagé avec vos proches, les comptes du groupe et vos billets, même sans réseau.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
-          <Button as={Link} to="/admin" icon={ArrowRight} className="min-h-12 px-6 text-base shadow-glow">Commencer un voyage</Button>
+          <Button as={Link} to="/admin?mode=signup" icon={ArrowRight} className="min-h-12 px-6 text-base shadow-glow">Commencer un voyage</Button>
           <Button as={Link} to="/admin" variant="secondary" icon={LogIn} iconPosition="start" className="min-h-12 px-6 text-base">Se connecter</Button>
         </div>
         <ul className="mt-9 flex flex-wrap gap-x-6 gap-y-3 text-sm text-muted">
@@ -369,7 +369,7 @@ function ClosingCta() {
           <h2 className="text-on-dark mt-3 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">Votre prochain voyage commence ici.</h2>
           <p className="text-on-dark mt-4 text-base leading-7 opacity-85">Créez votre carnet, invitez vos compagnons de route et laissez Hans veiller sur les détails.</p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Button as={Link} to="/admin" icon={ArrowRight} className="min-h-12 px-6 text-base">Commencer un voyage</Button>
+            <Button as={Link} to="/admin?mode=signup" icon={ArrowRight} className="min-h-12 px-6 text-base">Commencer un voyage</Button>
             <Button as={Link} to="/admin" variant="ghost" className="min-h-12 border border-[rgb(255_255_255/0.4)] px-6 text-base !text-[#f8fafc] hover:!bg-[rgb(255_255_255/0.12)]">Se connecter</Button>
           </div>
         </div>

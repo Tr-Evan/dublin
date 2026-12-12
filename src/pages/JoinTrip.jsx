@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowRight, Eye, LoaderCircle, LogIn, Share2, UserPlus } from "lucide-react";
 import { useAdminAuth } from "../auth/AdminAuth";
+import VerifyEmailNotice from "../components/auth/VerifyEmailNotice";
 import Alert from "../components/ui/Alert";
 import AuthLayout from "../components/ui/AuthLayout";
 import Button from "../components/ui/Button";
 import { Input } from "../components/ui/Field";
 import Tabs from "../components/ui/Tabs";
 import { supabase } from "../services/supabaseClient";
+import getAuthErrorMessage, { EMAIL_TAKEN_MESSAGE, MIN_PASSWORD_LENGTH, isEmailNotConfirmed } from "../utils/getAuthErrorMessage";
 import getErrorMessage from "../utils/getErrorMessage";
 
 function getInvitationErrorMessage(invitationError) {
@@ -28,12 +30,13 @@ export default function JoinTrip() {
   const navigate = useNavigate();
   const { session, loading: authLoading } = useAdminAuth();
   const [mode, setMode] = useState("signin");
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [verification, setVerification] = useState(null);
   const [retry, setRetry] = useState(0);
   const attempt = useRef("");
 
@@ -45,7 +48,6 @@ export default function JoinTrip() {
     let active = true;
     setJoining(true);
     setError("");
-    setMessage("");
 
     void supabase.rpc("accept_trip_invitation", { p_token: token }).then(({ data, error: joinError }) => {
       if (!active) return;
@@ -80,29 +82,26 @@ export default function JoinTrip() {
     }
     setBusy(true);
     setError("");
-    setMessage("");
     try {
       const result = mode === "signin"
         ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
         : await supabase.auth.signUp({
             email: email.trim(),
             password,
-            options: { emailRedirectTo: window.location.href },
+            // Retour sur le lien d'invitation pour rejoindre le voyage après vérification.
+            options: { data: { display_name: displayName.trim() }, emailRedirectTo: window.location.href },
           });
 
       if (result.error) {
-        const detail = getErrorMessage(result.error);
-        if (mode === "signup" && /signups? (are )?not allowed|signup is disabled|signups disabled/i.test(detail)) {
-          setMode("signin");
-          setError("L’inscription est désactivée sur ce projet. Demandez à l’administrateur Supabase de créer ou d’inviter votre compte, puis connectez-vous avec ce compte.");
-        } else {
-          setError(mode === "signin" ? `Connexion impossible : ${detail}` : `Création du compte impossible : ${detail}`);
-        }
+        if (isEmailNotConfirmed(result.error)) setVerification({ justSignedUp: false });
+        else setError(getAuthErrorMessage(result.error));
+      } else if (mode === "signup" && result.data.user?.identities?.length === 0) {
+        setError(EMAIL_TAKEN_MESSAGE);
       } else if (mode === "signup" && !result.data.session) {
-        setMessage("Compte créé. Confirmez votre adresse e-mail, puis rouvrez ce lien d’invitation pour rejoindre le voyage.");
+        setVerification({ justSignedUp: true });
       }
     } catch (authError) {
-      setError(`Échec de l’authentification : ${getErrorMessage(authError)}`);
+      setError(getAuthErrorMessage(authError));
     } finally {
       setBusy(false);
     }
@@ -117,23 +116,25 @@ export default function JoinTrip() {
     >
       {authLoading || joining ? (
         <p role="status" className="flex items-center gap-3 text-sm text-muted"><LoaderCircle size={18} aria-hidden="true" className="animate-spin text-primary" />{joining ? "Acceptation de l’invitation…" : "Vérification de la session…"}</p>
-      ) : !session && (
+      ) : !session && (verification ? (
+        <VerifyEmailNotice email={email.trim()} redirectTo={window.location.href} justSignedUp={verification.justSignedUp} onBack={() => { setVerification(null); setMode("signin"); setError(""); }} />
+      ) : (
         <>
           <Tabs
             label="Mode d’authentification"
             value={mode}
-            onChange={(value) => { setMode(value); setError(""); setMessage(""); }}
+            onChange={(value) => { setMode(value); setError(""); }}
             items={[{ value: "signin", label: "Connexion" }, { value: "signup", label: "Créer un compte" }]}
           />
           <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">
+            {mode === "signup" && <Input label="Nom affiché" required autoComplete="nickname" maxLength={80} value={displayName} onChange={(event) => setDisplayName(event.target.value)} />}
             <Input label="Adresse e-mail" required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-            <Input label="Mot de passe" required type="password" minLength={8} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} />
+            <Input label="Mot de passe" required type="password" minLength={mode === "signup" ? MIN_PASSWORD_LENGTH : undefined} autoComplete={mode === "signin" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} />
             {error && <Alert tone="error">{error}</Alert>}
-            {message && <Alert tone="success">{message}</Alert>}
             <Button type="submit" className="w-full" icon={mode === "signin" ? LogIn : UserPlus} loading={busy}>{busy ? "Veuillez patienter…" : mode === "signin" ? "Se connecter et rejoindre" : "Créer le compte et rejoindre"}</Button>
           </form>
         </>
-      )}
+      ))}
 
       {session && error && (
         <div className="space-y-4">

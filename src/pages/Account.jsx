@@ -16,9 +16,8 @@ import useSignOut from "../hooks/useSignOut";
 import { removeAvatar, updateDisplayName, updateProfilePreferences, uploadAvatar } from "../services/profileService";
 import { supabase } from "../services/supabaseClient";
 import { getAccountTheme, getInterfacePreferences, setAccountTheme, setInterfacePreferences } from "../styles/themeEngine";
+import getAuthErrorMessage, { MIN_PASSWORD_LENGTH } from "../utils/getAuthErrorMessage";
 import getErrorMessage from "../utils/getErrorMessage";
-
-const MIN_PASSWORD_LENGTH = 8;
 
 function Section({ icon: Icon, title, description, children }) {
   const titleId = useId();
@@ -117,7 +116,7 @@ function EmailSection({ user }) {
   const [email, setEmail] = useState("");
   const action = useAction();
   const resend = useAction();
-  const verified = Boolean(user.email_confirmed_at || user.confirmed_at);
+  const verified = Boolean(user.email_confirmed_at);
   const pendingEmail = user.new_email;
 
   function submit(event) {
@@ -126,7 +125,7 @@ function EmailSection({ user }) {
     void action.run(async () => {
       if (!next || next === user.email?.toLowerCase()) throw new Error("Saisissez une adresse différente de l'adresse actuelle.");
       const { error } = await supabase.auth.updateUser({ email: next }, { emailRedirectTo: `${window.location.origin}/account` });
-      if (error) throw error;
+      if (error) throw new Error(getAuthErrorMessage(error));
       setEmail("");
     }, `Un lien de confirmation a été envoyé à ${next}. Selon la configuration du projet, l'ancienne adresse doit aussi confirmer le changement.`);
   }
@@ -139,12 +138,17 @@ function EmailSection({ user }) {
           ? <Badge tone="success" icon={BadgeCheck}>Vérifiée</Badge>
           : <Badge tone="amber">Non vérifiée</Badge>}
       </div>
+      <p className="text-xs text-muted">
+        {verified
+          ? `Adresse vérifiée le ${new Date(user.email_confirmed_at).toLocaleDateString("fr-FR", { dateStyle: "long" })}.`
+          : "Ouvrez le lien de confirmation reçu par e-mail, ou demandez-en un nouveau."}
+      </p>
       {pendingEmail && <Alert tone="info">Changement en attente vers <strong className="break-all">{pendingEmail}</strong> : cliquez sur le lien reçu pour le confirmer.</Alert>}
       {!verified && (
         <div className="space-y-2">
           <Button type="button" size="sm" variant="secondary" loading={resend.busy} onClick={() => void resend.run(async () => {
             const { error } = await supabase.auth.resend({ type: "signup", email: user.email, options: { emailRedirectTo: `${window.location.origin}/account` } });
-            if (error) throw error;
+            if (error) throw new Error(getAuthErrorMessage(error));
           }, "E-mail de vérification renvoyé.")}>Renvoyer l'e-mail de vérification</Button>
           <Feedback action={resend} />
         </div>
