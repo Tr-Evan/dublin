@@ -1,91 +1,148 @@
-import { openDB } from "idb";
+import { deleteDB, openDB } from "idb";
 import { supabase } from "./supabaseClient";
 import compressImage from "../utils/compressImage";
+import getSupportedImageMimeType from "../utils/imageMimeType";
 
-const photoBucket = "family-updates";
-const allowedPhotoTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const photoBucket = "journal-media";
 const maxUploadSize = 25 * 1024 * 1024;
-const cacheKey = "dublin-v3:family-timeline";
-const offlineQueueDatabase = openDB("dublin-offline-family-updates", 1, {
+const cacheKey = (tripId) => `triptogether-v1:${tripId}:journal`;
+const legacyCacheKey = (tripId) => `dublin-v4:${tripId}:journal`;
+const offlineQueueDatabase = openDB("triptogether-offline-journal", 1, {
   upgrade(database) {
-    if (!database.objectStoreNames.contains("posts")) {
-      database.createObjectStore("posts", { keyPath: "id" });
-    }
+    if (!database.objectStoreNames.contains("posts")) database.createObjectStore("posts", { keyPath: "id" });
+    if (!database.objectStoreNames.contains("migration-meta")) database.createObjectStore("migration-meta");
   },
 });
+let readyOfflineQueue;
 
-export function getCachedFamilyUpdates() {
+async function getOfflineQueueDatabase() {
+  if (!readyOfflineQueue) {
+    readyOfflineQueue = offlineQueueDatabase.then(async (database) => {
+      if (await database.get("migration-meta", "legacy-queue-migrated")) return database;
+      const legacyDatabase = await openDB("dublin-offline-family-updates", 2, {
+        upgrade(legacy) {
+          if (!legacy.objectStoreNames.contains("posts")) legacy.createObjectStore("posts", { keyPath: "id" });
+        },
+      });
+      const queuedPosts = await legacyDatabase.getAll("posts");
+      for (const post of queuedPosts) {
+        if (!(await database.get("posts", post.id))) await database.put("posts", post);
+      }
+      await database.put("migration-meta", true, "legacy-queue-migrated");
+      legacyDatabase.close();
+      void deleteDB("dublin-offline-family-updates").catch((error) => {
+        console.warn("Impossible de supprimer l’ancienne file hors ligne après sa migration.", error);
+      });
+      return database;
+    });
+  }
+  return readyOfflineQueue;
+}
+const postFields = "id, trip_id, user_id, travel_date, travel_time, title, description, image_paths, created_at";
+
+function withoutSignedPhotoUrls(update) {
+  const { photoUrls, photoUrl, ...cachedUpdate } = update;
+  return cachedUpdate;
+}
+
+function getCachedUpdatesForDisplay(updates) {
+  return updates.map((update) => ({
+    ...withoutSignedPhotoUrls(update),
+    photoUrls: [],
+    photoUrl: null,
+  }));
+}
+
+export function getCachedFamilyUpdates(tripId) {
+  if (!tripId) return [];
   try {
-    const cached = localStorage.getItem(cacheKey);
-    return cached ? JSON.parse(cached) : [];
-  } catch {
+    let cached = localStorage.getItem(cacheKey(tripId));
+    if (!cached) {
+      cached = localStorage.getItem(legacyCacheKey(tripId));
+      if (cached) {
+        try {
+          const migratedUpdates = getCachedUpdatesForDisplay(JSON.parse(cached));
+          localStorage.setItem(cacheKey(tripId), JSON.stringify(migratedUpdates.map(withoutSignedPhotoUrls)));
+          localStorage.removeItem(legacyCacheKey(tripId));
+        } catch (migrationError) {
+          console.warn("Impossible de migrer le cache du journal vers HeyHans.", migrationError);
+        }
+      }
+    }
+    return cached ? getCachedUpdatesForDisplay(JSON.parse(cached)) : [];
+  } catch (error) {
+    console.warn("Impossible de restaurer le journal de ce voyage.", error);
     return [];
   }
 }
 
-function normalizeUpdate(row) {
-  const imagePaths = row.image_paths?.length ? row.image_paths : row.image_path ? [row.image_path] : [];
-  const photoUrls = imagePaths.map((path) => supabase.storage.from(photoBucket).getPublicUrl(path).data.publicUrl);
-  return {
-    ...row,
-    imagePaths,
-    photoUrls,
-    photoUrl: photoUrls[0] ?? null,
-  };
+async function normalizeUpdate(row) {
+  const imagePaths = row.image_paths ?? [];
+  const photoUrls = await Promise.all(imagePaths.map(async (path) => {
+    const { data, error } = await supabase.storage.from(photoBucket).createSignedUrl(path, 3600);
+    if (error) throw new Error(error.message);
+    return data.signedUrl;
+  }));
+  return { ...row, imagePaths, photoUrls, photoUrl: photoUrls[0] ?? null };
 }
 
-export async function getFamilyUpdates() {
+export async function getFamilyUpdates(tripId) {
   if (!supabase) return [];
+  if (!tripId) throw new Error("Aucun voyage n'est sélectionné.");
   const { data, error } = await supabase
-    .from("family_updates")
-    .select("id, travel_date, travel_time, title, description, image_path, image_paths, created_at")
+    .from("journal_posts")
+    .select(postFields)
+    .eq("trip_id", tripId)
     .order("travel_date", { ascending: true })
     .order("travel_time", { ascending: true })
     .order("created_at", { ascending: true });
   if (error) throw new Error(error.message);
 
-  const updates = (data ?? []).map(normalizeUpdate);
+  const updates = await Promise.all((data ?? []).map(normalizeUpdate));
   try {
-    localStorage.setItem(cacheKey, JSON.stringify(updates));
-  } catch {
-    // The public timeline remains available for this visit when local storage is unavailable.
+    localStorage.setItem(cacheKey(tripId), JSON.stringify(updates.map(withoutSignedPhotoUrls)));
+    localStorage.removeItem(legacyCacheKey(tripId));
+  } catch (storageError) {
+    console.warn("Impossible de mettre le journal en cache sur cet appareil.", storageError);
   }
   return updates;
 }
 
-export async function publishFamilyUpdate({ travelDate, travelTime, title, description, photos = [], userId }) {
+export async function publishFamilyUpdate({ tripId, travelDate, travelTime, title, description, photos = [], userId }) {
   if (!supabase) throw new Error("Configurez Supabase pour publier dans le journal de bord.");
-  const draft = validateFamilyUpdate({ travelDate, travelTime, title, description, photos, userId });
+  const draft = validateFamilyUpdate({ tripId, travelDate, travelTime, title, description, photos, userId });
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError) throw new Error(`Impossible de vérifier la session : ${authError.message}`);
+  if (!user || user.id !== userId) throw new Error("Reconnectez-vous avant de publier un souvenir.");
 
-  const compressedPhotos = await Promise.all(
-    photos.map((photo) => compressImage(photo)),
-  );
+  const compressedPhotos = await Promise.all(photos.map((photo) => compressImage(photo)));
   const preparedDraft = { ...draft, photos: compressedPhotos };
-
   if (navigator.onLine === false) {
-    const database = await offlineQueueDatabase;
+    const database = await getOfflineQueueDatabase();
     await database.put("posts", { ...preparedDraft, queuedAt: Date.now() });
     return { queued: true, update: null };
   }
-
   const update = await uploadPreparedFamilyUpdate(preparedDraft);
   return { queued: false, update };
 }
 
-function validateFamilyUpdate({ travelDate, travelTime, title, description, photos, userId }) {
+function validateFamilyUpdate({ tripId, travelDate, travelTime, title, description, photos, userId }) {
   const cleanedTitle = title.trim();
+  if (!tripId || !userId) throw new Error("Aucun voyage ou utilisateur n'est sélectionné.");
   if (!cleanedTitle || cleanedTitle.length > 120) throw new Error("Le titre doit contenir entre 1 et 120 caractères.");
-  if (!userId) throw new Error("Reconnectez-vous avant de publier un souvenir.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(travelDate) || !/^\d{2}:\d{2}$/.test(travelTime)) {
+    throw new Error("Choisissez une date et une heure valides.");
+  }
   if (photos.length > 8) throw new Error("Publication limitée à 8 photos par souvenir.");
-  if (photos.some((photo) => !allowedPhotoTypes.has(photo.type))) {
+  if (photos.some((photo) => !getSupportedImageMimeType(photo))) {
     throw new Error("Les photos doivent être au format JPEG, PNG ou WebP.");
   }
   if (photos.some((photo) => photo.size > maxUploadSize)) {
     throw new Error("Une photo d'origine dépasse la limite de 25 Mo.");
   }
-
   return {
     id: crypto.randomUUID(),
+    tripId,
     travelDate,
     travelTime,
     title: cleanedTitle,
@@ -96,10 +153,11 @@ function validateFamilyUpdate({ travelDate, travelTime, title, description, phot
 }
 
 async function uploadPreparedFamilyUpdate(draft) {
+  if (!draft.tripId || !draft.userId) throw new Error("Ce souvenir hors ligne n'est pas associé à un voyage et ne peut pas être synchronisé.");
   const imagePaths = [];
   try {
     for (const [index, preparedPhoto] of draft.photos.entries()) {
-      const imagePath = `${draft.userId}/${draft.id}/${index}.jpg`;
+      const imagePath = `${draft.tripId}/${draft.userId}/${draft.id}/${index}.jpg`;
       const { error } = await supabase.storage.from(photoBucket).upload(imagePath, preparedPhoto, {
         contentType: preparedPhoto.type,
         upsert: true,
@@ -116,29 +174,30 @@ async function uploadPreparedFamilyUpdate(draft) {
   }
 
   const { data, error } = await supabase
-    .from("family_updates")
+    .from("journal_posts")
     .insert({
       id: draft.id,
+      trip_id: draft.tripId,
+      user_id: draft.userId,
       travel_date: draft.travelDate,
       travel_time: draft.travelTime,
       title: draft.title,
       description: draft.description,
-      image_path: imagePaths[0] ?? null,
       image_paths: imagePaths,
-      created_by: draft.userId,
     })
-    .select("id, travel_date, travel_time, title, description, image_path, image_paths, created_at")
+    .select(postFields)
     .single();
   if (error) {
     const existing = await supabase
-      .from("family_updates")
-      .select("id, travel_date, travel_time, title, description, image_path, image_paths, created_at")
+      .from("journal_posts")
+      .select(postFields)
+      .eq("trip_id", draft.tripId)
       .eq("id", draft.id)
       .maybeSingle();
     if (!existing.error && existing.data) return normalizeUpdate(existing.data);
     if (imagePaths.length) {
       const { error: cleanupError } = await supabase.storage.from(photoBucket).remove(imagePaths);
-      if (cleanupError) throw new Error(`${error.message} La photo importée n'a pas pu être nettoyée : ${cleanupError.message}`);
+      if (cleanupError) throw new Error(`${error.message} Les photos importées n'ont pas pu être nettoyées : ${cleanupError.message}`);
     }
     throw new Error(error.message);
   }
@@ -146,7 +205,7 @@ async function uploadPreparedFamilyUpdate(draft) {
 }
 
 export async function getPendingFamilyUpdateCount() {
-  const database = await offlineQueueDatabase;
+  const database = await getOfflineQueueDatabase();
   return database.count("posts");
 }
 
@@ -154,7 +213,7 @@ export async function syncQueuedFamilyUpdates() {
   if (!supabase) throw new Error("Configurez Supabase pour envoyer les souvenirs en attente.");
   if (navigator.onLine === false) return { synced: 0, remaining: await getPendingFamilyUpdateCount() };
 
-  const database = await offlineQueueDatabase;
+  const database = await getOfflineQueueDatabase();
   const queuedPosts = await database.getAll("posts");
   if (!queuedPosts.length) return { synced: 0, remaining: 0 };
   const { data: { session }, error: sessionError } = await supabase.auth.getSession();
@@ -166,6 +225,10 @@ export async function syncQueuedFamilyUpdates() {
   for (const post of queuedPosts.sort((first, second) => first.queuedAt - second.queuedAt)) {
     if (post.userId !== session.user.id) {
       failures.push(`${post.title} : reconnectez-vous avec le compte qui a créé ce souvenir`);
+      continue;
+    }
+    if (!post.tripId) {
+      failures.push(`${post.title} : le brouillon précède la sélection d'un voyage et doit être recréé`);
       continue;
     }
     try {
@@ -183,14 +246,15 @@ export async function syncQueuedFamilyUpdates() {
   return { synced, remaining: await database.count("posts") };
 }
 
-export async function removeFamilyUpdate(update) {
+export async function removeFamilyUpdate(tripId, update) {
   if (!supabase) throw new Error("Configurez Supabase pour modifier le journal de bord.");
-  const { error } = await supabase.from("family_updates").delete().eq("id", update.id);
+  if (!tripId) throw new Error("Aucun voyage n'est sélectionné.");
+  const { error } = await supabase.from("journal_posts").delete().eq("trip_id", tripId).eq("id", update.id);
   if (error) throw new Error(error.message);
 
-  const imagePaths = update.image_paths?.length ? update.image_paths : update.image_path ? [update.image_path] : [];
+  const imagePaths = update.image_paths ?? update.imagePaths ?? [];
   if (imagePaths.length) {
     const { error: photoError } = await supabase.storage.from(photoBucket).remove(imagePaths);
-    if (photoError) throw new Error(`Publication supprimée, mais la photo n'a pas pu être supprimée : ${photoError.message}`);
+    if (photoError) throw new Error(`Publication supprimée, mais les photos n'ont pas pu être supprimées : ${photoError.message}`);
   }
 }

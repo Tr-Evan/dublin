@@ -1,35 +1,56 @@
-import { useCallback, useEffect, useState } from "react";
-import { getCachedSchedule, getSchedule } from "../services/familyService";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTrip } from "../contexts/TripContext";
+import { getSchedule } from "../services/familyService";
 import { supabase } from "../services/supabaseClient";
+import { removeTripChangesChannel, subscribeToTripChanges } from "../services/realtimeService";
+import getErrorMessage from "../utils/getErrorMessage";
 
 export default function useSchedule() {
-  const [schedule, setSchedule] = useState(() => getCachedSchedule());
-  const [loading, setLoading] = useState(Boolean(supabase));
-  const [error, setError] = useState("");
+  const { tripId } = useTrip();
+  const [result, setResult] = useState({ tripId, schedule: [], loading: Boolean(supabase), error: "" });
+  const requestId = useRef(0);
+  const isCurrent = result.tripId === tripId;
 
   const refresh = useCallback(async () => {
-    if (!supabase) return;
-    setLoading(true);
-    try {
-      setSchedule(await getSchedule());
-      setError("");
-    } catch (loadError) {
-      setError(`Impossible de charger le programme. ${loadError.message}`);
-      if (navigator.onLine === false) setSchedule(getCachedSchedule());
-    } finally {
-      setLoading(false);
+    const request = ++requestId.current;
+    if (!supabase) {
+      setResult({ tripId, schedule: [], loading: false, error: "" });
+      return;
     }
-  }, []);
+    if (!tripId) {
+      setResult({ tripId, schedule: [], loading: false, error: "Aucun voyage n'est sélectionné." });
+      return;
+    }
+    setResult((current) => current.tripId === tripId
+      ? { ...current, loading: true, error: "" }
+      : { tripId, schedule: [], loading: true, error: "" });
+    try {
+      const schedule = await getSchedule(tripId);
+      if (request !== requestId.current) return;
+      setResult({ tripId, schedule, loading: false, error: "" });
+    } catch (loadError) {
+      if (request !== requestId.current) return;
+      setResult({ tripId, schedule: [], loading: false, error: `Impossible de charger le programme. ${getErrorMessage(loadError)}` });
+    }
+  }, [tripId]);
 
   useEffect(() => {
-    if (!supabase) return undefined;
+    if (!supabase || !tripId) return undefined;
     void refresh();
-    const channel = supabase
-      .channel("family-itinerary")
-      .on("postgres_changes", { event: "*", schema: "public", table: "day_schedule" }, () => void refresh())
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
-  }, [refresh]);
+    let active = true;
+    const channel = subscribeToTripChanges("family-itinerary", tripId, ["day_schedule"], () => {
+      if (active) void refresh();
+    });
+    return () => {
+      active = false;
+      removeTripChangesChannel(channel);
+    };
+  }, [refresh, tripId]);
 
-  return { schedule, loading, error, refresh };
+  return {
+    schedule: isCurrent ? result.schedule : [],
+    loading: !isCurrent || result.loading,
+    error: isCurrent ? result.error : "",
+    refresh,
+  };
 }

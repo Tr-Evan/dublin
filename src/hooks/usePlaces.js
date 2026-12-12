@@ -1,51 +1,70 @@
-import { useCallback, useEffect, useState } from "react";
-import { useAdminAuth } from "../auth/AdminAuth";
-import { pubs, restaurants, visits } from "../data/itineraryData";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTrip } from "../contexts/TripContext";
 import { getCachedPlaces, getPlaces } from "../services/placeService";
 import { supabase } from "../services/supabaseClient";
-
-const staticPlaces = { visite: visits, food: restaurants, pub: pubs };
+import { removeTripChangesChannel, subscribeToTripChanges } from "../services/realtimeService";
+import getErrorMessage from "../utils/getErrorMessage";
 
 export default function usePlaces(kind) {
-  const { isAdmin } = useAdminAuth();
-  const [places, setPlaces] = useState(() => {
-    const cached = isAdmin && supabase ? getCachedPlaces(kind) : [];
-    return cached.length ? cached : staticPlaces[kind] ?? [];
-  });
-  const [loading, setLoading] = useState(Boolean(supabase && isAdmin));
-  const [error, setError] = useState("");
+  const { tripId, role } = useTrip();
+  const [result, setResult] = useState(() => ({
+    tripId,
+    kind,
+    places: supabase ? getCachedPlaces(tripId, kind) : [],
+    loading: Boolean(supabase),
+    error: "",
+  }));
+  const requestId = useRef(0);
+  const isCurrent = result.tripId === tripId && result.kind === kind;
 
   const refresh = useCallback(async () => {
-    if (!isAdmin) {
-      setPlaces(staticPlaces[kind] ?? []);
-      setError("");
-      setLoading(false);
+    const request = ++requestId.current;
+    if (!supabase) {
+      setResult({ tripId, kind, places: [], loading: false, error: "" });
       return;
     }
-    setLoading(true);
-    try {
-      setPlaces(await getPlaces(kind));
-      setError("");
-    } catch (loadError) {
-      const cachedPlaces = supabase ? getCachedPlaces(kind) : [];
-      setPlaces(cachedPlaces.length ? cachedPlaces : staticPlaces[kind] ?? []);
-      setError("");
-      console.warn(`Chargement des adresses indisponible ; affichage du carnet local. ${loadError.message}`);
-    } finally {
-      setLoading(false);
+    if (!tripId || !role) {
+      setResult({ tripId, kind, places: [], loading: false, error: "Aucun voyage accessible n'est sélectionné." });
+      return;
     }
-  }, [isAdmin, kind]);
+    setResult((current) => current.tripId === tripId && current.kind === kind
+      ? { ...current, loading: true, error: "" }
+      : { tripId, kind, places: getCachedPlaces(tripId, kind), loading: true, error: "" });
+    try {
+      const places = await getPlaces(tripId, kind);
+      if (request !== requestId.current) return;
+      setResult({ tripId, kind, places, loading: false, error: "" });
+    } catch (loadError) {
+      if (request !== requestId.current) return;
+      const cachedPlaces = getCachedPlaces(tripId, kind);
+      setResult({
+        tripId,
+        kind,
+        places: cachedPlaces,
+        loading: false,
+        error: `Impossible de charger les adresses. ${getErrorMessage(loadError)}`,
+      });
+    }
+  }, [tripId, role, kind]);
 
   useEffect(() => {
     void refresh();
-    if (!supabase || !isAdmin) return undefined;
+    if (!supabase || !tripId || !role) return undefined;
 
-    const channel = supabase
-      .channel(`places-${kind}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "places", filter: `kind=eq.${kind}` }, () => void refresh())
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
-  }, [isAdmin, kind, refresh]);
+    let active = true;
+    const channel = subscribeToTripChanges(`places-${kind}`, tripId, ["places"], () => {
+      if (active) void refresh();
+    });
+    return () => {
+      active = false;
+      removeTripChangesChannel(channel);
+    };
+  }, [tripId, role, kind, refresh]);
 
-  return { places, loading, error, refresh };
+  return {
+    places: isCurrent ? result.places : [],
+    loading: !isCurrent || result.loading,
+    error: isCurrent ? result.error : "",
+    refresh,
+  };
 }

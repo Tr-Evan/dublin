@@ -8,8 +8,9 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       manifest: false,
-      includeAssets: ["icons/dublin-mark.svg", "icons/apple-touch-icon.png", "manifest.json"],
+      includeAssets: ["icons/heyhans-mark.svg", "icons/heyhans-apple-touch-icon.png", "manifest.json"],
       workbox: {
+        cacheId: "heyhans",
         navigateFallback: "/index.html",
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ["**/*.{js,css,html,svg,ico,png,jpg,jpeg,webp,json,woff,woff2}"],
@@ -18,7 +19,7 @@ export default defineConfig({
             urlPattern: /^https:\/\/[a-c]\.tile\.openstreetmap\.org\//,
             handler: "CacheFirst",
             options: {
-              cacheName: "dublin-openstreetmap-tiles",
+              cacheName: "heyhans-openstreetmap-tiles",
               expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 7 },
               cacheableResponse: { statuses: [0, 200] },
             },
@@ -27,7 +28,7 @@ export default defineConfig({
             urlPattern: /^https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\/MapServer\/tile\/\d+\/\d+\/\d+/i,
             handler: "CacheFirst",
             options: {
-              cacheName: "dublin-satellite-map-tiles",
+              cacheName: "heyhans-satellite-map-tiles",
               expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
               cacheableResponse: { statuses: [0, 200] },
             },
@@ -36,17 +37,8 @@ export default defineConfig({
             urlPattern: /^https:\/\/services\.arcgisonline\.com\/ArcGIS\/rest\/services\/Reference\/World_Boundaries_and_Places\/MapServer\/tile\/\d+\/\d+\/\d+/i,
             handler: "CacheFirst",
             options: {
-              cacheName: "dublin-satellite-map-labels",
+              cacheName: "heyhans-satellite-map-labels",
               expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/(?:place-covers|family-updates)\//,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "dublin-public-storage",
-              expiration: { maxEntries: 160, maxAgeSeconds: 60 * 60 * 24 * 30 },
               cacheableResponse: { statuses: [0, 200] },
             },
           },
@@ -54,7 +46,7 @@ export default defineConfig({
             urlPattern: /^https:\/\/api\.open-meteo\.com\/v1\/forecast/,
             handler: "NetworkFirst",
             options: {
-              cacheName: "dublin-live-weather",
+              cacheName: "heyhans-api-cache",
               networkTimeoutSeconds: 4,
               expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 },
               cacheableResponse: { statuses: [0, 200] },

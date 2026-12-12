@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, CloudDownload, Eye, FileImage, LoaderCircle, Trash2 } from "lucide-react";
 import { getTravelDocumentImageUrl } from "../../services/documentService";
 import Badge from "../ui/Badge";
+import getErrorMessage from "../../utils/getErrorMessage";
 
 function isCached(id, savedOffline) {
   return savedOffline.some((document) => document.id === id);
@@ -31,7 +32,7 @@ function DocumentThumbnail({ document }) {
         setSource(url);
       })
       .catch((error) => {
-        if (!disposed) setLoadError(error.message);
+        if (!disposed) setLoadError(getErrorMessage(error));
       });
 
     return () => {

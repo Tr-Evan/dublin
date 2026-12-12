@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { Cloud, CloudFog, CloudRain, CloudSnow, CloudSun, LoaderCircle, Sun, Thermometer, Wind, Zap } from "lucide-react";
-import { trip } from "../../data/itineraryData";
+import { useTrip } from "../../contexts/TripContext";
 import { weatherConditions } from "../../services/weatherService";
-import useDublinWeather from "../../hooks/useDublinWeather";
+import useTripWeather from "../../hooks/useTripWeather";
 
 const weatherIcons = {
   sun: Sun,
@@ -28,7 +28,8 @@ function ForecastItem({ day }) {
 }
 
 export default function WeatherWidget() {
-  const { weather, loading, error, stale } = useDublinWeather();
+  const { trip } = useTrip();
+  const { weather, loading, error, stale } = useTripWeather();
   const condition = useMemo(
     () => weatherConditions[weather?.current.code] ?? { label: "Conditions variables", icon: "cloud" },
     [weather?.current.code],
@@ -42,8 +43,8 @@ export default function WeatherWidget() {
     <section aria-live="polite" className="glass-card flex min-w-0 flex-col justify-between gap-4 overflow-hidden rounded-3xl p-5 sm:p-6">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Météo en direct · Dublin</p>
-          <p className="mt-1 text-xs text-slate-400">{stale ? "Dernière prévision enregistrée" : "Centre-ville · source Open-Meteo"}</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted">Météo · {trip?.destination}</p>
+          <p className="mt-1 text-xs text-slate-400">{stale ? "Dernière prévision enregistrée" : "Prévisions Open-Meteo"}</p>
         </div>
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-mint/[0.09] text-mint"><Icon size={22} /></span>
       </div>
@@ -74,8 +75,8 @@ export default function WeatherWidget() {
         </>
       ) : (
         <div className="min-h-20">
-          <p className="text-2xl font-semibold text-white">{trip.weather.low}° — {trip.weather.high}°C</p>
-          <p className="mt-2 text-xs leading-5 text-slate-400">Tendance saisonnière indicative · {trip.weather.note}</p>
+          <p className="text-sm font-semibold text-white">Prévisions indisponibles pour le moment.</p>
+          <p className="mt-2 text-xs leading-5 text-slate-400">La météo sera affichée dès que la destination sera reconnue.</p>
         </div>
       )}
       {error && <p role="status" className={`text-xs leading-5 ${weather ? "text-amber-100" : "text-rose-200"}`}>{error}</p>}

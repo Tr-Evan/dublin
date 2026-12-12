@@ -4,8 +4,17 @@ import { ArrowRight, LoaderCircle, LogIn, UserPlus } from "lucide-react";
 import { useAdminAuth } from "../auth/AdminAuth";
 import Button from "../components/ui/Button";
 import { supabase } from "../services/supabaseClient";
+import getErrorMessage from "../utils/getErrorMessage";
 
 const inputClass = "mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-ink/80 px-3 text-sm text-white outline-none transition focus:border-mint/40";
+
+function getInvitationErrorMessage(invitationError) {
+  const detail = getErrorMessage(invitationError);
+  if (/invalid or expired|invitation is no longer active/i.test(detail)) {
+    return "Ce lien d’invitation est invalide, expiré ou révoqué. Demandez à l’administrateur un nouveau lien.";
+  }
+  return `Impossible d'accepter l'invitation : ${detail}`;
+}
 
 export default function JoinTrip() {
   const { token } = useParams();
@@ -35,7 +44,7 @@ export default function JoinTrip() {
       if (!active) return;
       if (joinError) {
         attempt.current = "";
-        setError(`Impossible d'accepter l'invitation : ${joinError.message}`);
+        setError(getInvitationErrorMessage(joinError));
         setJoining(false);
         return;
       }
@@ -49,7 +58,7 @@ export default function JoinTrip() {
     }).catch((joinError) => {
       if (!active) return;
       attempt.current = "";
-      setError(`Impossible d'accepter l'invitation : ${joinError.message}`);
+      setError(getInvitationErrorMessage(joinError));
       setJoining(false);
     });
 
@@ -75,14 +84,18 @@ export default function JoinTrip() {
           });
 
       if (result.error) {
-        setError(mode === "signin"
-          ? `Connexion impossible : ${result.error.message}`
-          : `Création du compte impossible : ${result.error.message}`);
+        const detail = getErrorMessage(result.error);
+        if (mode === "signup" && /signups? (are )?not allowed|signup is disabled|signups disabled/i.test(detail)) {
+          setMode("signin");
+          setError("L’inscription est désactivée sur ce projet. Demandez à l’administrateur Supabase de créer ou d’inviter votre compte, puis connectez-vous avec ce compte.");
+        } else {
+          setError(mode === "signin" ? `Connexion impossible : ${detail}` : `Création du compte impossible : ${detail}`);
+        }
       } else if (mode === "signup" && !result.data.session) {
         setMessage("Compte créé. Confirmez votre adresse e-mail, puis rouvrez ce lien d’invitation pour rejoindre le voyage.");
       }
     } catch (authError) {
-      setError(`Échec de l’authentification : ${authError.message}`);
+      setError(`Échec de l’authentification : ${getErrorMessage(authError)}`);
     } finally {
       setBusy(false);
     }
@@ -101,7 +114,7 @@ export default function JoinTrip() {
           <>
             <div className="mt-6 grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/15 p-1" role="group" aria-label="Mode d’authentification">
               {[["signin", "Connexion"], ["signup", "Créer un compte"]].map(([value, label]) => (
-                <button key={value} type="button" aria-pressed={mode === value} onClick={() => { setMode(value); setError(""); setMessage(""); }} className={`min-h-10 rounded-lg text-sm font-semibold transition ${mode === value ? "bg-primary text-ink" : "text-slate-400 hover:text-white"}`}>{label}</button>
+                <button key={value} type="button" aria-pressed={mode === value} onClick={() => { setMode(value); setError(""); setMessage(""); }} className={`min-h-10 rounded-lg text-sm font-semibold transition ${mode === value ? "bg-primary text-primary-foreground" : "text-slate-400 hover:text-white"}`}>{label}</button>
               ))}
             </div>
             <form onSubmit={(event) => void submit(event)} className="mt-5 space-y-4">

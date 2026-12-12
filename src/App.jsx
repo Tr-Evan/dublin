@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "
 import { LoaderCircle } from "lucide-react";
 import { AdminAuthProvider, useAdminAuth } from "./auth/AdminAuth";
 import { LocationSharingProvider } from "./auth/LocationSharing";
+import { useTrip } from "./contexts/TripContext";
 import Header from "./components/layout/Header";
 import BottomNavigation from "./components/layout/BottomNavigation";
 import { OfflineSyncProvider } from "./hooks/useOfflineSync";
@@ -29,8 +30,9 @@ function RouteLoader() {
 
 function AdminProtectedRoute({ children }) {
   const auth = useAdminAuth();
+  const { tripId, role } = useTrip();
   if (auth.loading) return <div className="flex items-center justify-center gap-3 py-24 text-sm text-slate-300"><LoaderCircle size={19} className="animate-spin text-mint" />Vérification de la session…</div>;
-  if (!auth.session?.access_token || !auth.isAdmin) return <Navigate to="/admin" replace />;
+  if (!auth.session?.access_token || !["admin", "traveler"].includes(role)) return <Navigate to={`/trip/${tripId}`} replace />;
   return children;
 }
 
@@ -47,7 +49,7 @@ function AppShell({ children }) {
           </motion.div>
         </AnimatePresence>
       </main>
-      <footer className="pb-24 text-center text-xs text-muted md:pb-8">Carnet de voyage partagé</footer>
+      <footer className="pb-24 text-center text-xs text-muted md:pb-8">HeyHans · Votre concierge de voyage personnel</footer>
     </div>
   );
 }
@@ -65,7 +67,7 @@ function TripRoutes() {
         <Route path="pubs" element={<Pubs />} />
         <Route path="family" element={<Family />} />
         <Route path="map" element={<Family />} />
-        <Route path="share" element={<ShareTrip />} />
+        <Route path="share" element={<ShareTrip key={tripId} />} />
         <Route path="budget" element={<Budget />} />
         <Route path="documents" element={<DocumentVault />} />
         <Route path="checklist" element={<Checklist />} />

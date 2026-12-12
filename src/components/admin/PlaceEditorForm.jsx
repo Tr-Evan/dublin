@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ImagePlus, Save, X } from "lucide-react";
 import Button from "../ui/Button";
+import getErrorMessage from "../../utils/getErrorMessage";
 
 const blankPlace = {
   name: "",
@@ -76,7 +77,7 @@ export default function PlaceEditorForm({ place, kind, onSave, onCancel }) {
       if (!place) setValues(blankPlace);
       setImages([]);
     } catch (saveError) {
-      setError(saveError.message);
+      setError(getErrorMessage(saveError));
     } finally {
       setSaving(false);
     }
@@ -91,10 +92,10 @@ export default function PlaceEditorForm({ place, kind, onSave, onCancel }) {
       <fieldset className="rounded-2xl border border-white/[0.07] p-4 sm:p-5">
         <legend className="px-2 text-sm font-semibold text-white">Informations générales</legend>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="text-xs font-medium text-slate-300">Nom du lieu<input className={inputClass} maxLength={120} required value={values.name} onChange={(event) => update("name", event.target.value)} placeholder="Ex. Trinity College" /></label>
+          <label className="text-xs font-medium text-slate-300">Nom du lieu<input className={inputClass} maxLength={120} required value={values.name} onChange={(event) => update("name", event.target.value)} placeholder="Ex. Musée de la ville" /></label>
           <label className="text-xs font-medium text-slate-300">Catégorie<input className={inputClass} required value={values.category} onChange={(event) => update("category", event.target.value)} placeholder="Ex. Histoire & culture" /></label>
           <label className="text-xs font-medium text-slate-300 sm:col-span-2">Description<textarea className={`${inputClass} min-h-24 py-3`} maxLength={1200} value={values.description} onChange={(event) => update("description", event.target.value)} placeholder="Qu'est-ce qui rend cette adresse spéciale ?" /></label>
-          <label className="text-xs font-medium text-slate-300 sm:col-span-2">Adresse<input className={inputClass} value={values.address} onChange={(event) => update("address", event.target.value)} placeholder="Adresse à Dublin" /></label>
+          <label className="text-xs font-medium text-slate-300 sm:col-span-2">Adresse<input className={inputClass} value={values.address} onChange={(event) => update("address", event.target.value)} placeholder="Adresse complète" /></label>
           <label className="text-xs font-medium text-slate-300">Horaires d'ouverture<input className={inputClass} value={values.openingHours} onChange={(event) => update("openingHours", event.target.value)} placeholder="Ex. 9 h — 17 h" /></label>
           <label className="text-xs font-medium text-slate-300">Prix indicatif<input className={inputClass} value={values.price} onChange={(event) => update("price", event.target.value)} placeholder="Ex. ≈ 19 € / personne" /></label>
           <label className="text-xs font-medium text-slate-300 sm:col-span-2">Fourchette de prix<input className={inputClass} value={values.priceRange} onChange={(event) => update("priceRange", event.target.value)} placeholder="Ex. Entrée 8 € · menu 19 — 26 €" /></label>
@@ -111,13 +112,13 @@ export default function PlaceEditorForm({ place, kind, onSave, onCancel }) {
               <option value="">Non précisé</option>
               <option value="marche">À pied</option>
               <option value="bus">Bus</option>
-              <option value="luas">Luas</option>
+              <option value="tram">Tramway</option>
               <option value="taxi">Taxi</option>
               <option value="autre">Autre</option>
             </select>
           </label>
           <label className="text-xs font-medium text-slate-300">Durée (minutes)<input className={inputClass} type="number" min="0" max="1440" value={values.transportDetails.duration} onChange={(event) => updateTransport("duration", event.target.value === "" ? "" : Number(event.target.value))} placeholder="Ex. 13" /></label>
-          <label className="text-xs font-medium text-slate-300 sm:col-span-2">Itinéraire<textarea className={`${inputClass} min-h-20 py-3`} maxLength={1000} value={values.transportDetails.route} onChange={(event) => updateTransport("route", event.target.value)} placeholder="Ex. À pied via O'Connell Bridge jusqu'à College Green" /></label>
+          <label className="text-xs font-medium text-slate-300 sm:col-span-2">Itinéraire<textarea className={`${inputClass} min-h-20 py-3`} maxLength={1000} value={values.transportDetails.route} onChange={(event) => updateTransport("route", event.target.value)} placeholder="Décrivez le trajet" /></label>
         </div>
       </fieldset>
       <fieldset className="rounded-2xl border border-white/[0.07] p-4 sm:p-5">

@@ -17,12 +17,12 @@ function safeExternalUrl(value) {
 
 export default function PlaceCard({ place }) {
   const [expanded, setExpanded] = useState(false);
-  const mapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent("Riu Plaza The Gresham Dublin")}&destination=${encodeURIComponent(place.mapQuery ?? place.name)}`;
+  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place.mapQuery ?? place.name)}`;
   const tone = toneFor(place.accent);
   const transportMode = place.transportDetails?.mode?.toLocaleLowerCase("fr");
   const TransportIcon = transportMode?.includes("bus")
     ? Bus
-    : transportMode?.includes("luas")
+    : transportMode?.includes("luas") || transportMode?.includes("tram")
       ? TramFront
       : Footprints;
   const transportModeLabel = transportMode === "marche" ? "À pied" : place.transportDetails?.mode;
@@ -37,7 +37,7 @@ export default function PlaceCard({ place }) {
         <span className="text-right text-xs text-muted">{place.distance}</span>
       </div>
       <h3 className="text-xl font-semibold tracking-tight text-white">{place.name}</h3>
-      {place.priceRange && <p className="mt-2 inline-flex w-fit max-w-full rounded-full border border-emerald-300/30 bg-emerald-300 px-3 py-1.5 text-xs font-semibold leading-4 text-emerald-950">{place.priceRange}</p>}
+      {place.priceRange && <p className="mt-2 inline-flex w-fit max-w-full rounded-full border border-primary/30 bg-primary px-3 py-1.5 text-xs font-semibold leading-4 text-primary-foreground">{place.priceRange}</p>}
       <p className="mt-2 text-sm leading-6 text-slate-400">{place.description}</p>
 
       {place.transportDetails && (

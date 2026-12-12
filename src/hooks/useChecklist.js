@@ -1,41 +1,79 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTrip } from "../contexts/TripContext";
 import { getChecklistItems } from "../services/checklistService";
 import { supabase } from "../services/supabaseClient";
+import { removeTripChangesChannel, subscribeToTripChanges } from "../services/realtimeService";
+import getErrorMessage from "../utils/getErrorMessage";
 
 export default function useChecklist(enabled = true) {
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(Boolean(supabase));
-  const [error, setError] = useState("");
+  const { tripId } = useTrip();
+  const [result, setResult] = useState({
+    tripId,
+    items: [],
+    loading: Boolean(supabase),
+    error: "",
+  });
+  const requestId = useRef(0);
+  const isCurrent = result.tripId === tripId;
 
   const refresh = useCallback(async () => {
+    const request = ++requestId.current;
     if (!enabled) {
-      setLoading(false);
+      setResult({ tripId, items: [], loading: false, error: "" });
       return;
     }
     if (!supabase) {
-      setLoading(false);
-      setError("Configurez Supabase pour enregistrer et synchroniser la checklist.");
+      setResult({ tripId, items: [], loading: false, error: "Configurez Supabase pour enregistrer et synchroniser la checklist." });
       return;
     }
-    setLoading(true);
+    setResult((current) => current.tripId === tripId
+      ? { ...current, loading: true, error: "" }
+      : { tripId, items: [], loading: true, error: "" });
     try {
-      setItems(await getChecklistItems());
-      setError("");
+      const items = await getChecklistItems(tripId);
+      if (request !== requestId.current) return;
+      setResult({ tripId, items, loading: false, error: "" });
     } catch (loadError) {
-      setError(`Impossible d'actualiser la checklist. ${loadError.message}`);
-    } finally {
-      setLoading(false);
+      if (request !== requestId.current) return;
+      setResult((current) => ({
+        tripId,
+        items: current.tripId === tripId ? current.items : [],
+        loading: false,
+        error: `Impossible d'actualiser la checklist. ${getErrorMessage(loadError)}`,
+      }));
     }
-  }, [enabled]);
+  }, [enabled, tripId]);
 
   useEffect(() => {
     void refresh();
-    if (!enabled || !supabase) return undefined;
-    const channel = supabase.channel("departure-checklist")
-      .on("postgres_changes", { event: "*", schema: "public", table: "departure_checklist" }, () => void refresh())
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
-  }, [enabled, refresh]);
+    if (!enabled || !supabase || !tripId) return undefined;
+    let active = true;
+    const channel = subscribeToTripChanges("departure-checklist", tripId, ["departure_checklist"], () => {
+      if (active) void refresh();
+    });
+    return () => {
+      active = false;
+      removeTripChangesChannel(channel);
+    };
+  }, [enabled, refresh, tripId]);
 
-  return { items, setItems, loading, error, refresh };
+  const setItems = useCallback((updater) => {
+    setResult((current) => {
+      const currentItems = current.tripId === tripId ? current.items : [];
+      return {
+        tripId,
+        items: typeof updater === "function" ? updater(currentItems) : updater,
+        loading: false,
+        error: current.tripId === tripId ? current.error : "",
+      };
+    });
+  }, [tripId]);
+
+  return {
+    items: isCurrent ? result.items : [],
+    setItems,
+    loading: !isCurrent || result.loading,
+    error: isCurrent ? result.error : "",
+    refresh,
+  };
 }

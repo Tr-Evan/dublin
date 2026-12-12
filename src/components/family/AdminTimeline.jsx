@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ImagePlus, LoaderCircle, Send, Trash2 } from "lucide-react";
 import { useAdminAuth } from "../../auth/AdminAuth";
+import { useTrip } from "../../contexts/TripContext";
 import { removeFamilyUpdate } from "../../services/timelineService";
 import useFamilyUpdates from "../../hooks/useFamilyUpdates";
 import Badge from "../ui/Badge";
@@ -9,9 +10,11 @@ import FamilyUpdateComposer from "./FamilyUpdateComposer";
 import SectionHeading from "../ui/SectionHeading";
 import ImageGallery from "../ui/ImageGallery";
 import { useOfflineSyncState } from "../../hooks/useOfflineSync";
+import getErrorMessage from "../../utils/getErrorMessage";
 
 export default function AdminTimeline() {
   const { session } = useAdminAuth();
+  const { trip, tripId } = useTrip();
   const { updates, setUpdates, loading, error, refresh } = useFamilyUpdates();
   const { pendingCount, syncing, error: syncError, refreshPendingCount } = useOfflineSyncState();
   const [composing, setComposing] = useState(false);
@@ -25,12 +28,12 @@ export default function AdminTimeline() {
     setActionError("");
     setMessage("");
     try {
-      await removeFamilyUpdate(update);
+      await removeFamilyUpdate(tripId, update);
       setUpdates((current) => current.filter((item) => item.id !== update.id));
       await refresh();
       setMessage("Le souvenir a été supprimé du journal.");
     } catch (deleteError) {
-      setActionError(`Impossible de supprimer le souvenir. ${deleteError.message}`);
+      setActionError(`Impossible de supprimer le souvenir. ${getErrorMessage(deleteError)}`);
     } finally {
       setBusy("");
     }
@@ -39,9 +42,9 @@ export default function AdminTimeline() {
   return (
     <section>
       <SectionHeading
-        eyebrow="En direct avec la famille"
+        eyebrow="En direct avec les membres"
         title="Le journal de bord"
-        description="Publiez les découvertes d’Enola & Evan. Chaque message et chaque photo apparaît en direct sur /family."
+        description="Publiez les souvenirs du voyage. Chaque message et chaque photo apparaît en direct pour ses membres."
         action={<Button icon={Send} onClick={() => setComposing(true)}>Partager un souvenir</Button>}
       />
       {(actionError || error) && <p role="alert" className="mb-4 rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">{actionError || error}</p>}
@@ -60,9 +63,9 @@ export default function AdminTimeline() {
             {update.description && <p className="px-4 pb-4 text-sm leading-5 text-slate-400">{update.description}</p>}
           </article>
         ))}
-        {!loading && !updates.length && <div className="glass-card rounded-2xl p-6 text-sm text-muted md:col-span-2 xl:col-span-3"><ImagePlus size={19} className="mb-3 text-mint" />Pas encore de souvenir. Ajoutez une première photo ou un mot après l’arrivée à Dublin.</div>}
+        {!loading && !updates.length && <div className="glass-card rounded-2xl p-6 text-sm text-muted md:col-span-2 xl:col-span-3"><ImagePlus size={19} className="mb-3 text-mint" />Pas encore de souvenir. Ajoutez une première photo ou un mot pendant le voyage.</div>}
       </div>
-      {composing && <FamilyUpdateComposer userId={session.user.id} onClose={() => setComposing(false)} onQueued={() => { setMessage("Réseau indisponible. Sauvegardé hors-ligne, envoi automatique dès le retour de la connexion."); void refreshPendingCount(); }} onPublished={(update) => { setUpdates((current) => [...current, update].sort((first, second) => first.travel_date.localeCompare(second.travel_date) || first.travel_time.localeCompare(second.travel_time))); setMessage("Le souvenir est partagé avec la famille."); void refresh(); }} />}
+      {composing && <FamilyUpdateComposer tripId={tripId} destination={trip.destination} startDate={trip.startDate} endDate={trip.endDate} userId={session.user.id} onClose={() => setComposing(false)} onQueued={() => { setMessage("Réseau indisponible. Sauvegardé hors-ligne, envoi automatique dès le retour de la connexion."); void refreshPendingCount(); }} onPublished={(update) => { setUpdates((current) => [...current, update].sort((first, second) => first.travel_date.localeCompare(second.travel_date) || first.travel_time.localeCompare(second.travel_time))); setMessage("Le souvenir est partagé avec la famille."); void refresh(); }} />}
     </section>
   );
 }

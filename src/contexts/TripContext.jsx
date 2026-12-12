@@ -1,7 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useAdminAuth } from "../auth/AdminAuth";
 import { supabase } from "../services/supabaseClient";
+import getErrorMessage from "../utils/getErrorMessage";
+import { DEFAULT_PRIMARY_COLOR, DEFAULT_THEME_MODE, getTripThemeStyle } from "../utils/tripTheme";
 
 const TripContext = createContext(null);
 
@@ -12,58 +14,71 @@ export function TripContextProvider({ children }) {
   const [role, setRole] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const requestId = useRef(0);
 
-  useEffect(() => {
-    let active = true;
-
-    async function loadTrip() {
-      if (authLoading) return;
-      if (!session?.user?.id) {
-        setTrip(null);
-        setRole(null);
-        setError("Connectez-vous pour accéder à ce voyage.");
-        setLoading(false);
-        return;
-      }
-      if (!supabase) {
-        setTrip(null);
-        setRole(null);
-        setError("Configurez Supabase pour accéder aux voyages.");
-        setLoading(false);
-        return;
-      }
-
+  const refresh = useCallback(async () => {
+    const currentRequest = ++requestId.current;
+    if (authLoading) {
       setLoading(true);
-      setError("");
-      const { data, error: tripError } = await supabase
-        .from("trip_members")
-        .select("role, trip:trips(id, title, destination, start_date, end_date, primary_color, theme_mode)")
-        .eq("trip_id", tripId)
-        .eq("user_id", session.user.id)
-        .maybeSingle();
-
-      if (!active) return;
-      if (tripError) {
-        setTrip(null);
-        setRole(null);
-        setError(`Impossible de charger ce voyage : ${tripError.message}`);
-      } else if (!data?.trip) {
-        setTrip(null);
-        setRole(null);
-        setError("Ce voyage n’existe pas ou vous n’y êtes pas membre.");
-      } else {
-        setTrip(data.trip);
-        setRole(data.role);
-      }
+      return;
+    }
+    if (!session?.user?.id) {
+      setTrip(null);
+      setRole(null);
+      setError("Connectez-vous pour accéder à ce voyage.");
       setLoading(false);
+      return;
+    }
+    if (!supabase) {
+      setTrip(null);
+      setRole(null);
+      setError("Configurez Supabase pour accéder aux voyages.");
+      setLoading(false);
+      return;
+    }
+    if (!tripId) {
+      setTrip(null);
+      setRole(null);
+      setError("Aucun voyage n'est sélectionné.");
+      setLoading(false);
+      return;
     }
 
-    void loadTrip();
-    return () => { active = false; };
+    setLoading(true);
+    setError("");
+    setTrip(null);
+    setRole(null);
+    const { data, error: tripError } = await supabase
+      .from("trip_members")
+      .select("role, trip:trips(id, title, destination, start_date, end_date, primary_color, theme_mode)")
+      .eq("trip_id", tripId)
+      .eq("user_id", session.user.id)
+      .maybeSingle();
+
+    if (currentRequest !== requestId.current) return;
+    if (tripError) {
+      setError(`Impossible de charger ce voyage : ${getErrorMessage(tripError)}`);
+    } else if (!data?.trip) {
+      setError("Ce voyage n’existe pas ou vous n’y êtes pas membre.");
+    } else {
+      setTrip({
+        ...data.trip,
+        primary_color: data.trip.primary_color || DEFAULT_PRIMARY_COLOR,
+        theme_mode: ["light", "dark"].includes(data.trip.theme_mode) ? data.trip.theme_mode : DEFAULT_THEME_MODE,
+      });
+      setRole(data.role);
+    }
+    setLoading(false);
   }, [authLoading, session?.user?.id, tripId]);
 
+  useEffect(() => {
+    void refresh();
+    return () => { requestId.current += 1; };
+  }, [refresh]);
+
+  const tripIsCurrent = trip?.id === tripId;
   const value = useMemo(() => ({
-    trip: trip ? {
+    trip: tripIsCurrent ? {
       ...trip,
       primaryColor: trip.primary_color,
       themeMode: trip.theme_mode,
@@ -73,9 +88,18 @@ export function TripContextProvider({ children }) {
     tripId,
     role,
     isReadOnly: role === "relative",
-    loading: authLoading || loading,
+    loading: authLoading || loading || (!error && !tripIsCurrent),
     error,
-  }), [trip, tripId, role, authLoading, loading, error]);
+    refresh,
+  }), [trip, tripId, tripIsCurrent, role, authLoading, loading, error, refresh]);
+
+  useEffect(() => {
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    if (!themeColor || !tripIsCurrent) return undefined;
+    const previousColor = themeColor.content;
+    themeColor.content = trip.theme_mode === "dark" ? "#0b1210" : "#f7f8fc";
+    return () => { themeColor.content = previousColor; };
+  }, [trip?.theme_mode, tripIsCurrent]);
 
   if (value.loading) {
     return <p className="py-24 text-center text-sm text-slate-300" role="status">Chargement du voyage…</p>;
@@ -87,9 +111,9 @@ export function TripContextProvider({ children }) {
   return (
     <TripContext.Provider value={value}>
       <div
-        className={trip.theme_mode === "dark" ? "dark" : ""}
+        className="theme-scope trip-theme"
         data-trip-theme={trip.theme_mode}
-        style={{ "--color-primary": trip.primary_color }}
+        style={getTripThemeStyle(trip.primary_color, trip.theme_mode)}
       >
         {children}
       </div>

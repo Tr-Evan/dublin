@@ -1,31 +1,64 @@
--- Schéma initial Supabase pour l'application de voyages multi-voyages.
--- À exécuter avec un rôle ayant les droits nécessaires sur les schémas public et auth.
+-- Canonical Supabase schema for the multi-trip application.
+-- Re-runnable for the canonical schema. Back up or migrate any useful legacy
+-- data before applying: the cleanup below permanently drops obsolete tables.
+-- A legacy row without trip_id cannot be assigned safely; backfill it explicitly
+-- before applying this contract to a database that contains legacy trip data.
 
 begin;
 
-create extension if not exists pgcrypto;
+do $$
+declare
+  legacy_table text;
+  legacy_policy record;
+begin
+  foreach legacy_table in array array[
+    'family_locations',
+    'family_location_markers',
+    'family_updates',
+    'travel_documents',
+    'trip_admins'
+  ]
+  loop
+    if to_regclass(format('public.%I', legacy_table)) is not null then
+      for legacy_policy in
+        select policyname
+        from pg_policies
+        where schemaname = 'public' and tablename = legacy_table
+      loop
+        execute format('drop policy if exists %I on public.%I', legacy_policy.policyname, legacy_table);
+      end loop;
 
--- Tables
+      execute format('revoke all on table public.%I from anon', legacy_table);
+      execute format('drop table if exists public.%I', legacy_table);
+    end if;
+  end loop;
+end;
+$$;
 
-create table public.profiles (
+create extension if not exists pgcrypto with schema extensions;
+
+create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   display_name text,
   updated_at timestamptz not null default now()
 );
 
-create table public.trips (
+create table if not exists public.trips (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   destination text not null,
   start_date date not null,
   end_date date not null,
-  primary_color text not null default '#10b981',
+  primary_color text not null default '#6366f1',
   theme_mode text not null default 'light',
+  created_by uuid references public.profiles (id) on delete set null default auth.uid(),
   created_at timestamptz not null default now(),
-  constraint trips_date_range_check check (end_date >= start_date)
+  constraint trips_date_range_check check (end_date >= start_date),
+  constraint trips_primary_color_check check (primary_color ~ '^#[0-9A-Fa-f]{6}$'),
+  constraint trips_theme_mode_check check (theme_mode in ('light', 'dark'))
 );
 
-create table public.trip_members (
+create table if not exists public.trip_members (
   trip_id uuid not null references public.trips (id) on delete cascade,
   user_id uuid not null references public.profiles (id) on delete cascade,
   role text not null check (role in ('admin', 'traveler', 'relative')),
@@ -33,51 +66,579 @@ create table public.trip_members (
   primary key (trip_id, user_id)
 );
 
-create table public.journal_posts (
+create table if not exists public.journal_posts (
   id uuid primary key default gen_random_uuid(),
   trip_id uuid not null references public.trips (id) on delete cascade,
   user_id uuid not null references public.profiles (id) on delete cascade,
-  content text not null,
-  image_urls text[] not null default '{}',
+  travel_date date not null,
+  travel_time time not null,
+  title text not null check (char_length(btrim(title)) between 1 and 120),
+  description text not null default '',
+  image_paths text[] not null default '{}',
   created_at timestamptz not null default now()
 );
 
-create table public.expenses (
+create table if not exists public.expenses (
   id uuid primary key default gen_random_uuid(),
   trip_id uuid not null references public.trips (id) on delete cascade,
-  payer_id uuid not null references public.profiles (id) on delete cascade,
+  payer_id uuid not null references public.profiles (id) on delete restrict,
+  reimbursed_to uuid references public.profiles (id) on delete restrict,
+  title text not null check (char_length(btrim(title)) between 1 and 160),
   amount numeric(12, 2) not null check (amount > 0),
-  title text not null,
-  date date not null default current_date,
+  expense_date date not null default current_date,
   is_shared boolean not null default false,
-  created_at timestamptz not null default now()
+  is_reimbursement boolean not null default false,
+  created_at timestamptz not null default now(),
+  constraint expenses_reimbursement_check check (
+    (is_reimbursement and reimbursed_to is not null and reimbursed_to <> payer_id and not is_shared)
+    or (not is_reimbursement and reimbursed_to is null)
+  )
 );
 
-create table public.locations (
-  id uuid primary key default gen_random_uuid(),
+create table if not exists public.locations (
   trip_id uuid not null references public.trips (id) on delete cascade,
   user_id uuid not null references public.profiles (id) on delete cascade,
-  latitude double precision not null check (latitude between -90 and 90),
-  longitude double precision not null check (longitude between -180 and 180),
+  display_name text not null default 'Voyageur' check (char_length(btrim(display_name)) between 1 and 80),
+  latitude numeric(8, 5) not null check (latitude between -90 and 90),
+  longitude numeric(8, 5) not null check (longitude between -180 and 180),
   updated_at timestamptz not null default now(),
-  constraint locations_trip_user_key unique (trip_id, user_id)
+  primary key (trip_id, user_id)
 );
 
-create table public.documents (
+create table if not exists public.documents (
   id uuid primary key default gen_random_uuid(),
   trip_id uuid not null references public.trips (id) on delete cascade,
-  user_id uuid not null references public.profiles (id) on delete cascade,
-  title text not null,
-  file_url text not null,
+  user_id uuid not null references public.profiles (id) on delete restrict,
+  title text not null check (char_length(btrim(title)) between 1 and 120),
+  file_path text not null,
+  slot_key text,
+  mime_type text not null check (mime_type in ('image/jpeg', 'image/png', 'image/webp')),
+  file_size bigint not null check (file_size > 0),
   created_at timestamptz not null default now()
 );
 
-create index trip_members_user_id_idx on public.trip_members (user_id);
-create index journal_posts_trip_id_created_at_idx on public.journal_posts (trip_id, created_at desc);
-create index expenses_trip_id_date_idx on public.expenses (trip_id, date desc);
-create index documents_trip_id_created_at_idx on public.documents (trip_id, created_at desc);
+create table if not exists public.places (
+  trip_id uuid not null references public.trips (id) on delete cascade,
+  id text not null,
+  user_id uuid not null references public.profiles (id) on delete restrict,
+  kind text not null check (kind in ('visite', 'food', 'pub')),
+  name text not null check (char_length(btrim(name)) between 1 and 120),
+  category text not null default '',
+  description text not null default '',
+  address text not null default '',
+  opening_hours text not null default '',
+  price text not null default '',
+  official_website text,
+  booking_link text,
+  price_range text,
+  transport_details jsonb,
+  travel_time text not null default '',
+  map_query text not null default '',
+  image_path text,
+  image_paths text[] not null default '{}',
+  details jsonb not null default '[]'::jsonb,
+  note text not null default '',
+  accent text not null default 'mint',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (trip_id, id)
+);
 
--- RLS helper functions. SECURITY DEFINER avoids recursive evaluation of trip_members RLS.
+create table if not exists public.day_schedule (
+  id uuid primary key default gen_random_uuid(),
+  trip_id uuid not null references public.trips (id) on delete cascade,
+  place_id text not null,
+  created_by uuid not null references public.profiles (id) on delete restrict,
+  visit_date date not null,
+  sort_order integer not null default 0,
+  visited boolean not null default false,
+  created_at timestamptz not null default now(),
+  constraint day_schedule_trip_place_key unique (trip_id, place_id),
+  constraint day_schedule_trip_place_fkey foreign key (trip_id, place_id)
+    references public.places (trip_id, id) on delete cascade
+);
+
+create table if not exists public.departure_checklist (
+  id uuid primary key default gen_random_uuid(),
+  trip_id uuid not null references public.trips (id) on delete cascade,
+  created_by uuid not null references public.profiles (id) on delete restrict,
+  title text not null check (char_length(btrim(title)) between 1 and 120),
+  description text not null default '',
+  is_done boolean not null default false,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.trip_invitations (
+  id uuid not null default gen_random_uuid(),
+  token_hash bytea primary key,
+  trip_id uuid not null references public.trips (id) on delete cascade,
+  role text not null check (role in ('traveler', 'relative')),
+  created_by uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  revoked_at timestamptz,
+  constraint trip_invitations_expiration_check check (expires_at > created_at),
+  constraint trip_invitations_token_hash_check check (octet_length(token_hash) = 32)
+);
+
+-- Add any missing canonical columns when resuming an interrupted installation.
+alter table public.profiles
+  add column if not exists display_name text,
+  add column if not exists updated_at timestamptz not null default now();
+
+alter table public.trips
+  add column if not exists title text,
+  add column if not exists destination text,
+  add column if not exists start_date date,
+  add column if not exists end_date date,
+  add column if not exists primary_color text not null default '#6366f1',
+  add column if not exists theme_mode text not null default 'light',
+  add column if not exists created_by uuid,
+  add column if not exists created_at timestamptz not null default now();
+alter table public.trips alter column primary_color set default '#6366f1';
+alter table public.trips alter column theme_mode set default 'light';
+alter table public.trips alter column created_by set default auth.uid();
+
+alter table public.trip_members
+  add column if not exists trip_id uuid,
+  add column if not exists user_id uuid,
+  add column if not exists role text,
+  add column if not exists created_at timestamptz not null default now();
+
+alter table public.journal_posts
+  add column if not exists id uuid default gen_random_uuid(),
+  add column if not exists trip_id uuid,
+  add column if not exists user_id uuid,
+  add column if not exists travel_date date,
+  add column if not exists travel_time time,
+  add column if not exists title text,
+  add column if not exists description text not null default '',
+  add column if not exists image_paths text[] not null default '{}',
+  add column if not exists created_at timestamptz not null default now();
+
+alter table public.expenses
+  add column if not exists id uuid default gen_random_uuid(),
+  add column if not exists trip_id uuid,
+  add column if not exists payer_id uuid,
+  add column if not exists reimbursed_to uuid,
+  add column if not exists title text,
+  add column if not exists amount numeric(12, 2),
+  add column if not exists expense_date date not null default current_date,
+  add column if not exists is_shared boolean not null default false,
+  add column if not exists is_reimbursement boolean not null default false,
+  add column if not exists created_at timestamptz not null default now();
+
+alter table public.locations
+  add column if not exists trip_id uuid,
+  add column if not exists user_id uuid,
+  add column if not exists display_name text not null default 'Voyageur',
+  add column if not exists latitude numeric(8, 5),
+  add column if not exists longitude numeric(8, 5),
+  add column if not exists updated_at timestamptz not null default now();
+
+alter table public.documents
+  add column if not exists id uuid default gen_random_uuid(),
+  add column if not exists trip_id uuid,
+  add column if not exists user_id uuid,
+  add column if not exists title text,
+  add column if not exists file_path text,
+  add column if not exists slot_key text,
+  add column if not exists mime_type text,
+  add column if not exists file_size bigint,
+  add column if not exists created_at timestamptz not null default now();
+
+alter table public.places
+  add column if not exists trip_id uuid,
+  add column if not exists id text,
+  add column if not exists user_id uuid,
+  add column if not exists kind text,
+  add column if not exists name text,
+  add column if not exists category text not null default '',
+  add column if not exists description text not null default '',
+  add column if not exists address text not null default '',
+  add column if not exists opening_hours text not null default '',
+  add column if not exists price text not null default '',
+  add column if not exists official_website text,
+  add column if not exists booking_link text,
+  add column if not exists price_range text,
+  add column if not exists transport_details jsonb,
+  add column if not exists travel_time text not null default '',
+  add column if not exists map_query text not null default '',
+  add column if not exists image_path text,
+  add column if not exists image_paths text[] not null default '{}',
+  add column if not exists details jsonb not null default '[]'::jsonb,
+  add column if not exists note text not null default '',
+  add column if not exists accent text not null default 'mint',
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now();
+
+alter table public.day_schedule
+  add column if not exists id uuid default gen_random_uuid(),
+  add column if not exists trip_id uuid,
+  add column if not exists place_id text,
+  add column if not exists created_by uuid,
+  add column if not exists visit_date date,
+  add column if not exists sort_order integer not null default 0,
+  add column if not exists visited boolean not null default false,
+  add column if not exists created_at timestamptz not null default now();
+
+alter table public.departure_checklist
+  add column if not exists id uuid default gen_random_uuid(),
+  add column if not exists trip_id uuid,
+  add column if not exists created_by uuid,
+  add column if not exists title text,
+  add column if not exists description text not null default '',
+  add column if not exists is_done boolean not null default false,
+  add column if not exists sort_order integer not null default 0,
+  add column if not exists created_at timestamptz not null default now();
+
+alter table public.trip_invitations
+  add column if not exists id uuid,
+  add column if not exists token_hash bytea,
+  add column if not exists trip_id uuid,
+  add column if not exists role text,
+  add column if not exists created_by uuid,
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists expires_at timestamptz,
+  add column if not exists revoked_at timestamptz;
+
+update public.trip_invitations set id = gen_random_uuid() where id is null;
+alter table public.trip_invitations alter column id set default gen_random_uuid();
+alter table public.trip_invitations alter column id set not null;
+
+update public.trips set theme_mode = 'light' where theme_mode is null or theme_mode not in ('light', 'dark');
+
+insert into public.profiles (id, display_name)
+select u.id, coalesce(nullif(u.raw_user_meta_data ->> 'display_name', ''), nullif(u.raw_user_meta_data ->> 'full_name', ''))
+from auth.users as u
+on conflict (id) do nothing;
+alter table public.trips drop constraint if exists trips_theme_mode_check;
+alter table public.trips add constraint trips_theme_mode_check check (theme_mode in ('light', 'dark'));
+
+-- Retire the pre-SaaS columns only when their tables are empty. Existing legacy
+-- rows need an explicit data migration; silently guessing their trip is unsafe.
+do $$
+declare
+  has_rows boolean;
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'journal_posts' and column_name = 'content'
+  ) then
+    execute 'select exists (select 1 from public.journal_posts)' into has_rows;
+    if has_rows then
+      raise exception 'Legacy journal_posts rows use content/image_urls; migrate them to the canonical journal format before applying this schema.';
+    end if;
+    alter table public.journal_posts drop column content;
+  end if;
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'journal_posts' and column_name = 'image_urls'
+  ) then
+    execute 'select exists (select 1 from public.journal_posts)' into has_rows;
+    if has_rows then
+      raise exception 'Legacy journal_posts rows use content/image_urls; migrate them to the canonical journal format before applying this schema.';
+    end if;
+    alter table public.journal_posts drop column image_urls;
+  end if;
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'expenses' and column_name = 'date'
+  ) then
+    update public.expenses set expense_date = date;
+    alter table public.expenses drop column date;
+  end if;
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'documents' and column_name = 'file_url'
+  ) then
+    execute 'select exists (select 1 from public.documents)' into has_rows;
+    if has_rows then
+      raise exception 'Legacy documents rows use file_url; migrate their private objects and paths before applying this schema.';
+    end if;
+    alter table public.documents drop column file_url;
+  end if;
+end;
+$$;
+
+-- Refuse to guess how unscoped legacy rows should be assigned to trips.
+do $$
+declare
+  table_name text;
+  missing_trip boolean;
+begin
+  foreach table_name in array array[
+    'trip_members', 'journal_posts', 'expenses', 'locations', 'documents',
+    'places', 'day_schedule', 'departure_checklist', 'trip_invitations'
+  ]
+  loop
+    execute format('select exists (select 1 from public.%I where trip_id is null)', table_name)
+      into missing_trip;
+    if missing_trip then
+      raise exception 'Table public.% has rows without trip_id; assign those rows to a trip before applying this schema.', table_name;
+    end if;
+  end loop;
+
+  if exists (select 1 from public.journal_posts where user_id is null or travel_date is null or travel_time is null or title is null)
+     or exists (select 1 from public.expenses where payer_id is null or title is null or amount is null)
+     or exists (select 1 from public.locations where user_id is null or latitude is null or longitude is null)
+     or exists (select 1 from public.documents where id is null or user_id is null or title is null or file_path is null or mime_type is null or file_size is null)
+     or exists (select 1 from public.places where id is null or user_id is null or kind is null or name is null)
+     or exists (select 1 from public.day_schedule where id is null or place_id is null or created_by is null or visit_date is null)
+     or exists (select 1 from public.departure_checklist where id is null or created_by is null or title is null)
+     or exists (select 1 from public.trip_invitations where token_hash is null or role is null or created_by is null or expires_at is null)
+  then
+    raise exception 'A partially populated table has null values in required canonical columns; migrate those rows explicitly before applying this schema.';
+  end if;
+end;
+$$;
+
+alter table public.trips alter column title set not null;
+alter table public.trips alter column destination set not null;
+alter table public.trips alter column start_date set not null;
+alter table public.trips alter column end_date set not null;
+alter table public.trips alter column primary_color set not null;
+alter table public.trips alter column theme_mode set not null;
+alter table public.trip_members alter column trip_id set not null;
+alter table public.trip_members alter column user_id set not null;
+alter table public.trip_members alter column role set not null;
+alter table public.journal_posts alter column trip_id set not null;
+alter table public.journal_posts alter column user_id set not null;
+alter table public.journal_posts alter column travel_date set not null;
+alter table public.journal_posts alter column travel_time set not null;
+alter table public.journal_posts alter column title set not null;
+alter table public.expenses alter column trip_id set not null;
+alter table public.expenses alter column payer_id set not null;
+alter table public.expenses alter column title set not null;
+alter table public.expenses alter column amount set not null;
+alter table public.locations alter column trip_id set not null;
+alter table public.locations alter column user_id set not null;
+alter table public.locations alter column latitude set not null;
+alter table public.locations alter column longitude set not null;
+alter table public.documents alter column id set not null;
+alter table public.documents alter column trip_id set not null;
+alter table public.documents alter column user_id set not null;
+alter table public.documents alter column title set not null;
+alter table public.documents alter column file_path set not null;
+alter table public.documents alter column mime_type set not null;
+alter table public.documents alter column file_size set not null;
+alter table public.places alter column trip_id set not null;
+alter table public.places alter column id set not null;
+alter table public.places alter column user_id set not null;
+alter table public.places alter column kind set not null;
+alter table public.places alter column name set not null;
+alter table public.day_schedule alter column id set not null;
+alter table public.day_schedule alter column trip_id set not null;
+alter table public.day_schedule alter column place_id set not null;
+alter table public.day_schedule alter column created_by set not null;
+alter table public.day_schedule alter column visit_date set not null;
+alter table public.departure_checklist alter column id set not null;
+alter table public.departure_checklist alter column trip_id set not null;
+alter table public.departure_checklist alter column created_by set not null;
+alter table public.departure_checklist alter column title set not null;
+alter table public.trip_invitations alter column token_hash set not null;
+alter table public.trip_invitations alter column trip_id set not null;
+alter table public.trip_invitations alter column role set not null;
+alter table public.trip_invitations alter column created_by set not null;
+alter table public.trip_invitations alter column expires_at set not null;
+
+-- Canonical keys and foreign keys, added conditionally for partial installs.
+do $$
+begin
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.profiles'::regclass) then
+    alter table public.profiles add constraint profiles_pkey primary key (id);
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_pkey primary key (id);
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.trip_members'::regclass) then
+    alter table public.trip_members add constraint trip_members_pkey primary key (trip_id, user_id);
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.journal_posts'::regclass) then
+    alter table public.journal_posts add constraint journal_posts_pkey primary key (id);
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.expenses'::regclass) then
+    alter table public.expenses add constraint expenses_pkey primary key (id);
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.documents'::regclass) then
+    alter table public.documents add constraint documents_pkey primary key (id);
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.day_schedule'::regclass) then
+    alter table public.day_schedule add constraint day_schedule_pkey primary key (id);
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.departure_checklist'::regclass) then
+    alter table public.departure_checklist add constraint departure_checklist_pkey primary key (id);
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.trip_invitations'::regclass) then
+    alter table public.trip_invitations add constraint trip_invitations_pkey primary key (token_hash);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_members_role_check' and conrelid = 'public.trip_members'::regclass) then
+    alter table public.trip_members add constraint trip_members_role_check check (role in ('admin', 'traveler', 'relative'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_date_range_check' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_date_range_check check (end_date >= start_date);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_primary_color_check' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_primary_color_check check (primary_color ~ '^#[0-9A-Fa-f]{6}$');
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trips_created_by_fkey' and conrelid = 'public.trips'::regclass) then
+    alter table public.trips add constraint trips_created_by_fkey
+      foreign key (created_by) references public.profiles (id) on delete set null;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'profiles_id_fkey' and conrelid = 'public.profiles'::regclass) then
+    alter table public.profiles add constraint profiles_id_fkey
+      foreign key (id) references auth.users (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_members_trip_id_fkey' and conrelid = 'public.trip_members'::regclass) then
+    alter table public.trip_members add constraint trip_members_trip_id_fkey
+      foreign key (trip_id) references public.trips (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'journal_posts_trip_id_fkey' and conrelid = 'public.journal_posts'::regclass) then
+    alter table public.journal_posts add constraint journal_posts_trip_id_fkey
+      foreign key (trip_id) references public.trips (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'expenses_trip_id_fkey' and conrelid = 'public.expenses'::regclass) then
+    alter table public.expenses add constraint expenses_trip_id_fkey
+      foreign key (trip_id) references public.trips (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'locations_trip_id_fkey' and conrelid = 'public.locations'::regclass) then
+    alter table public.locations add constraint locations_trip_id_fkey
+      foreign key (trip_id) references public.trips (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'documents_trip_id_fkey' and conrelid = 'public.documents'::regclass) then
+    alter table public.documents add constraint documents_trip_id_fkey
+      foreign key (trip_id) references public.trips (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'places_trip_id_fkey' and conrelid = 'public.places'::regclass) then
+    alter table public.places add constraint places_trip_id_fkey
+      foreign key (trip_id) references public.trips (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'day_schedule_trip_id_fkey' and conrelid = 'public.day_schedule'::regclass) then
+    alter table public.day_schedule add constraint day_schedule_trip_id_fkey
+      foreign key (trip_id) references public.trips (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'departure_checklist_trip_id_fkey' and conrelid = 'public.departure_checklist'::regclass) then
+    alter table public.departure_checklist add constraint departure_checklist_trip_id_fkey
+      foreign key (trip_id) references public.trips (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_members_user_id_fkey' and conrelid = 'public.trip_members'::regclass) then
+    alter table public.trip_members add constraint trip_members_user_id_fkey
+      foreign key (user_id) references public.profiles (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'expenses_payer_id_fkey' and conrelid = 'public.expenses'::regclass) then
+    alter table public.expenses add constraint expenses_payer_id_fkey
+      foreign key (payer_id) references public.profiles (id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'expenses_reimbursed_to_fkey' and conrelid = 'public.expenses'::regclass) then
+    alter table public.expenses add constraint expenses_reimbursed_to_fkey
+      foreign key (reimbursed_to) references public.profiles (id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'locations_user_id_fkey' and conrelid = 'public.locations'::regclass) then
+    alter table public.locations add constraint locations_user_id_fkey
+      foreign key (user_id) references public.profiles (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'documents_user_id_fkey' and conrelid = 'public.documents'::regclass) then
+    alter table public.documents add constraint documents_user_id_fkey
+      foreign key (user_id) references public.profiles (id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'places_user_id_fkey' and conrelid = 'public.places'::regclass) then
+    alter table public.places add constraint places_user_id_fkey
+      foreign key (user_id) references public.profiles (id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'day_schedule_created_by_fkey' and conrelid = 'public.day_schedule'::regclass) then
+    alter table public.day_schedule add constraint day_schedule_created_by_fkey
+      foreign key (created_by) references public.profiles (id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'departure_checklist_created_by_fkey' and conrelid = 'public.departure_checklist'::regclass) then
+    alter table public.departure_checklist add constraint departure_checklist_created_by_fkey
+      foreign key (created_by) references public.profiles (id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_invitations_trip_id_fkey' and conrelid = 'public.trip_invitations'::regclass) then
+    alter table public.trip_invitations add constraint trip_invitations_trip_id_fkey
+      foreign key (trip_id) references public.trips (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_invitations_created_by_fkey' and conrelid = 'public.trip_invitations'::regclass) then
+    alter table public.trip_invitations add constraint trip_invitations_created_by_fkey
+      foreign key (created_by) references public.profiles (id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.locations'::regclass) then
+    alter table public.locations add constraint locations_pkey primary key (trip_id, user_id);
+  end if;
+  if not exists (select 1 from pg_constraint where contype = 'p' and conrelid = 'public.places'::regclass) then
+    alter table public.places add constraint places_pkey primary key (trip_id, id);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.locations'::regclass and contype in ('p', 'u')
+      and position('(trip_id, user_id)' in pg_get_constraintdef(oid)) > 0
+  ) then
+    alter table public.locations add constraint locations_trip_user_key unique (trip_id, user_id);
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.places'::regclass and contype in ('p', 'u')
+      and position('(trip_id, id)' in pg_get_constraintdef(oid)) > 0
+  ) then
+    alter table public.places add constraint places_trip_id_id_key unique (trip_id, id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'day_schedule_trip_place_key' and conrelid = 'public.day_schedule'::regclass) then
+    alter table public.day_schedule add constraint day_schedule_trip_place_key unique (trip_id, place_id);
+  end if;
+  if exists (select 1 from pg_constraint where conname = 'documents_trip_slot_key' and conrelid = 'public.documents'::regclass) then
+    alter table public.documents drop constraint documents_trip_slot_key;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'documents_trip_user_slot_key' and conrelid = 'public.documents'::regclass) then
+    alter table public.documents add constraint documents_trip_user_slot_key unique (trip_id, user_id, slot_key);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'journal_posts_trip_user_fkey' and conrelid = 'public.journal_posts'::regclass) then
+    alter table public.journal_posts add constraint journal_posts_trip_user_fkey
+      foreign key (trip_id, user_id) references public.trip_members (trip_id, user_id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'expenses_trip_payer_fkey' and conrelid = 'public.expenses'::regclass) then
+    alter table public.expenses add constraint expenses_trip_payer_fkey
+      foreign key (trip_id, payer_id) references public.trip_members (trip_id, user_id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'expenses_trip_recipient_fkey' and conrelid = 'public.expenses'::regclass) then
+    alter table public.expenses add constraint expenses_trip_recipient_fkey
+      foreign key (trip_id, reimbursed_to) references public.trip_members (trip_id, user_id) on delete restrict;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'locations_trip_user_fkey' and conrelid = 'public.locations'::regclass) then
+    alter table public.locations add constraint locations_trip_user_fkey
+      foreign key (trip_id, user_id) references public.trip_members (trip_id, user_id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'documents_trip_user_fkey' and conrelid = 'public.documents'::regclass) then
+    alter table public.documents add constraint documents_trip_user_fkey
+      foreign key (trip_id, user_id) references public.trip_members (trip_id, user_id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'places_trip_user_fkey' and conrelid = 'public.places'::regclass) then
+    alter table public.places add constraint places_trip_user_fkey
+      foreign key (trip_id, user_id) references public.trip_members (trip_id, user_id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'day_schedule_trip_creator_fkey' and conrelid = 'public.day_schedule'::regclass) then
+    alter table public.day_schedule add constraint day_schedule_trip_creator_fkey
+      foreign key (trip_id, created_by) references public.trip_members (trip_id, user_id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'day_schedule_trip_place_fkey' and conrelid = 'public.day_schedule'::regclass) then
+    alter table public.day_schedule add constraint day_schedule_trip_place_fkey
+      foreign key (trip_id, place_id) references public.places (trip_id, id) on delete cascade;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'departure_checklist_trip_creator_fkey' and conrelid = 'public.departure_checklist'::regclass) then
+    alter table public.departure_checklist add constraint departure_checklist_trip_creator_fkey
+      foreign key (trip_id, created_by) references public.trip_members (trip_id, user_id) on delete cascade;
+  end if;
+end;
+$$;
+
+create index if not exists trip_members_user_id_idx on public.trip_members (user_id);
+create index if not exists journal_posts_trip_created_idx on public.journal_posts (trip_id, created_at desc);
+create index if not exists expenses_trip_date_idx on public.expenses (trip_id, expense_date desc);
+create index if not exists documents_trip_created_idx on public.documents (trip_id, created_at desc);
+create index if not exists places_trip_kind_name_idx on public.places (trip_id, kind, name);
+create index if not exists day_schedule_trip_date_order_idx on public.day_schedule (trip_id, visit_date, sort_order);
+create index if not exists departure_checklist_trip_order_idx on public.departure_checklist (trip_id, sort_order, created_at);
+create index if not exists trip_invitations_trip_id_idx on public.trip_invitations (trip_id);
+create unique index if not exists trip_invitations_id_key on public.trip_invitations (id);
 
 create or replace function public.is_trip_member(p_trip_id uuid)
 returns boolean
@@ -87,10 +648,8 @@ security definer
 set search_path = ''
 as $$
   select exists (
-    select 1
-    from public.trip_members as members
-    where members.trip_id = p_trip_id
-      and members.user_id = (select auth.uid())
+    select 1 from public.trip_members as m
+    where m.trip_id = p_trip_id and m.user_id = (select auth.uid())
   );
 $$;
 
@@ -102,15 +661,14 @@ security definer
 set search_path = ''
 as $$
   select exists (
-    select 1
-    from public.trip_members as members
-    where members.trip_id = p_trip_id
-      and members.user_id = (select auth.uid())
-      and members.role in ('admin', 'traveler')
+    select 1 from public.trip_members as m
+    where m.trip_id = p_trip_id
+      and m.user_id = (select auth.uid())
+      and m.role in ('admin', 'traveler')
   );
 $$;
 
-create or replace function public.is_trip_admin(p_trip_id uuid)
+create or replace function public.is_trip_owner(p_trip_id uuid)
 returns boolean
 language sql
 stable
@@ -118,22 +676,12 @@ security definer
 set search_path = ''
 as $$
   select exists (
-    select 1
-    from public.trip_members as members
-    where members.trip_id = p_trip_id
-      and members.user_id = (select auth.uid())
-      and members.role = 'admin'
+    select 1 from public.trip_members as m
+    where m.trip_id = p_trip_id
+      and m.user_id = (select auth.uid())
+      and m.role = 'admin'
   );
 $$;
-
-revoke all on function public.is_trip_member(uuid) from public, anon;
-revoke all on function public.can_write_trip(uuid) from public, anon;
-revoke all on function public.is_trip_admin(uuid) from public, anon;
-grant execute on function public.is_trip_member(uuid) to authenticated;
-grant execute on function public.can_write_trip(uuid) to authenticated;
-grant execute on function public.is_trip_admin(uuid) to authenticated;
-
--- Keep profile timestamps current when a profile is edited.
 
 create or replace function public.set_updated_at()
 returns trigger
@@ -141,16 +689,10 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  new.updated_at = now();
+  new.updated_at := now();
   return new;
 end;
 $$;
-
-create trigger profiles_set_updated_at
-before update on public.profiles
-for each row execute function public.set_updated_at();
-
--- Create a profile for every new Supabase Auth user.
 
 create or replace function public.handle_new_user()
 returns trigger
@@ -172,14 +714,6 @@ begin
 end;
 $$;
 
-revoke all on function public.handle_new_user() from public, anon, authenticated;
-
-create trigger on_auth_user_created
-after insert on auth.users
-for each row execute function public.handle_new_user();
-
--- The trip creator becomes its first admin member automatically.
-
 create or replace function public.add_trip_creator_as_admin()
 returns trigger
 language plpgsql
@@ -187,158 +721,569 @@ security definer
 set search_path = ''
 as $$
 declare
-  creator_id uuid := (select auth.uid());
+  creator_id uuid := new.created_by;
 begin
-  if creator_id is not null then
-    insert into public.trip_members (trip_id, user_id, role)
-    values (new.id, creator_id, 'admin')
-    on conflict (trip_id, user_id) do nothing;
+  if creator_id is null then
+    raise exception 'An authenticated user must create a trip';
   end if;
+  insert into public.profiles (id)
+  values (creator_id)
+  on conflict (id) do nothing;
+  insert into public.trip_members (trip_id, user_id, role)
+  values (new.id, creator_id, 'admin')
+  on conflict (trip_id, user_id) do nothing;
   return new;
 end;
 $$;
 
-revoke all on function public.add_trip_creator_as_admin() from public, anon, authenticated;
+create or replace function public.set_trip_creator()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  creator_id uuid := (select auth.uid());
+begin
+  if creator_id is null then
+    raise exception 'An authenticated user must create a trip';
+  end if;
+  if new.created_by is not null and new.created_by <> creator_id then
+    raise exception 'A trip can only be created for the authenticated user';
+  end if;
+  new.created_by := creator_id;
+  return new;
+end;
+$$;
 
-create trigger trips_add_creator_as_admin
-after insert on public.trips
+-- Idempotently install triggers and ensure profiles exist for current auth users.
+insert into public.profiles (id, display_name)
+select u.id, coalesce(nullif(u.raw_user_meta_data ->> 'display_name', ''), nullif(u.raw_user_meta_data ->> 'full_name', ''))
+from auth.users as u
+on conflict (id) do nothing;
+
+drop trigger if exists trips_set_creator on public.trips;
+create trigger trips_set_creator before insert on public.trips
+for each row execute function public.set_trip_creator();
+
+drop trigger if exists trips_add_creator_as_admin on public.trips;
+create trigger trips_add_creator_as_admin after insert on public.trips
 for each row execute function public.add_trip_creator_as_admin();
 
--- Row Level Security
+drop trigger if exists profiles_set_updated_at on public.profiles;
+create trigger profiles_set_updated_at before update on public.profiles
+for each row execute function public.set_updated_at();
+
+drop trigger if exists on_auth_user_created on auth.users;
+drop trigger if exists handle_new_user on auth.users;
+create trigger handle_new_user after insert on auth.users
+for each row execute function public.handle_new_user();
+
+-- Invitation tokens are random bearer secrets; only their SHA-256 hashes persist.
+drop function if exists public.create_trip_invitation(uuid, text);
+create or replace function public.create_trip_invitation(p_trip_id uuid, p_role text)
+returns table (id uuid, token text, expires_at timestamptz)
+language plpgsql
+security definer
+set search_path = pg_catalog, public, extensions
+as $$
+declare
+  v_id uuid;
+  v_token text;
+  v_expires_at timestamptz := now() + interval '30 days';
+begin
+  if (select auth.uid()) is null then raise exception 'Authentication is required'; end if;
+  if p_role is null or p_role not in ('traveler', 'relative') then raise exception 'Invitation role must be traveler or relative'; end if;
+  if not public.is_trip_owner(p_trip_id) then raise exception 'Only trip admins can create invitations'; end if;
+
+  v_token := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  insert into public.trip_invitations (token_hash, trip_id, role, created_by, expires_at)
+  values (digest(v_token, 'sha256'), p_trip_id, p_role, (select auth.uid()), v_expires_at)
+  returning trip_invitations.id into v_id;
+  return query select v_id, v_token, v_expires_at;
+end;
+$$;
+
+create or replace function public.list_trip_invitations(p_trip_id uuid)
+returns table (id uuid, role text, created_at timestamptz, expires_at timestamptz)
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+begin
+  if (select auth.uid()) is null then raise exception 'Authentication is required'; end if;
+  if not public.is_trip_owner(p_trip_id) then raise exception 'Only trip admins can view invitations'; end if;
+
+  return query
+  select i.id, i.role, i.created_at, i.expires_at
+  from public.trip_invitations as i
+  where i.trip_id = p_trip_id
+    and i.revoked_at is null
+    and i.expires_at > now()
+  order by i.created_at desc;
+end;
+$$;
+
+create or replace function public.revoke_trip_invitation(p_trip_id uuid, p_invitation_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_updated integer;
+begin
+  if (select auth.uid()) is null then raise exception 'Authentication is required'; end if;
+  if not public.is_trip_owner(p_trip_id) then raise exception 'Only trip admins can revoke invitations'; end if;
+
+  update public.trip_invitations
+  set revoked_at = now()
+  where id = p_invitation_id
+    and trip_id = p_trip_id
+    and revoked_at is null
+    and expires_at > now();
+  get diagnostics v_updated = row_count;
+  if v_updated = 0 then raise exception 'Invitation is no longer active'; end if;
+  return true;
+end;
+$$;
+
+create or replace function public.accept_trip_invitation(p_token text)
+returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog, public, extensions
+as $$
+declare
+  v_trip_id uuid;
+  v_role text;
+begin
+  if (select auth.uid()) is null then raise exception 'Authentication is required'; end if;
+  if p_token is null or length(p_token) <> 64 then raise exception 'Invitation is invalid or expired'; end if;
+
+  select i.trip_id, i.role into v_trip_id, v_role
+  from public.trip_invitations as i
+  where i.token_hash = digest(p_token, 'sha256')
+    and i.revoked_at is null
+    and i.expires_at > now();
+  if v_trip_id is null then raise exception 'Invitation is invalid or expired'; end if;
+
+  insert into public.trip_members (trip_id, user_id, role)
+  values (v_trip_id, (select auth.uid()), v_role)
+  on conflict (trip_id, user_id) do nothing;
+  return v_trip_id;
+end;
+$$;
+
+-- Storage paths are <trip UUID>/<uploader UUID>/<file>. This parser is safe for malformed paths.
+create or replace function public.storage_path_trip_id(p_name text)
+returns uuid
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  path_part text := split_part(coalesce(p_name, ''), '/', 1);
+begin
+  if path_part ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return path_part::uuid;
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function public.is_trip_member(uuid) from public, anon;
+revoke all on function public.can_write_trip(uuid) from public, anon;
+revoke all on function public.is_trip_owner(uuid) from public, anon;
+revoke all on function public.set_trip_creator() from public, anon, authenticated;
+revoke all on function public.add_trip_creator_as_admin() from public, anon, authenticated;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.create_trip_invitation(uuid, text) from public, anon;
+revoke all on function public.list_trip_invitations(uuid) from public, anon;
+revoke all on function public.revoke_trip_invitation(uuid, uuid) from public, anon;
+revoke all on function public.accept_trip_invitation(text) from public, anon;
+revoke all on function public.storage_path_trip_id(text) from public, anon;
+grant execute on function public.is_trip_member(uuid) to authenticated;
+grant execute on function public.can_write_trip(uuid) to authenticated;
+grant execute on function public.is_trip_owner(uuid) to authenticated;
+grant execute on function public.create_trip_invitation(uuid, text) to authenticated;
+grant execute on function public.list_trip_invitations(uuid) to authenticated;
+grant execute on function public.revoke_trip_invitation(uuid, uuid) to authenticated;
+grant execute on function public.accept_trip_invitation(text) to authenticated;
+grant execute on function public.storage_path_trip_id(text) to authenticated;
 
 alter table public.profiles enable row level security;
 alter table public.trips enable row level security;
 alter table public.trip_members enable row level security;
+alter table public.trips no force row level security;
+alter table public.trip_members no force row level security;
 alter table public.journal_posts enable row level security;
 alter table public.expenses enable row level security;
 alter table public.locations enable row level security;
 alter table public.documents enable row level security;
+alter table public.places enable row level security;
+alter table public.day_schedule enable row level security;
+alter table public.departure_checklist enable row level security;
+alter table public.trip_invitations enable row level security;
 
-create policy "Profiles are readable by authenticated users"
-on public.profiles for select to authenticated
-using (true);
+-- Remove legacy permissive policies before installing the strict role matrix.
+do $$
+declare
+  table_name text;
+  policy_name text;
+begin
+  foreach table_name in array array[
+    'profiles', 'trips', 'trip_members', 'journal_posts', 'expenses',
+    'locations', 'documents', 'places', 'day_schedule',
+    'departure_checklist', 'trip_invitations'
+  ]
+  loop
+    for policy_name in
+      select p.policyname from pg_policies as p
+      where p.schemaname = 'public' and p.tablename = table_name
+    loop
+      execute format('drop policy %I on public.%I', policy_name, table_name);
+    end loop;
+  end loop;
 
-create policy "Users can update their own profile"
-on public.profiles for update to authenticated
-using (id = (select auth.uid()))
+  -- The project-level storage policy set is replaced to prevent an older
+  -- broad policy from making these private buckets publicly readable.
+  for policy_name in
+    select p.policyname from pg_policies as p
+    where p.schemaname = 'storage' and p.tablename = 'objects'
+  loop
+    execute format('drop policy %I on storage.objects', policy_name);
+  end loop;
+end;
+$$;
+
+drop policy if exists "Profiles are readable by authenticated users" on public.profiles;
+create policy "Profiles are readable by authenticated users" on public.profiles
+for select to authenticated using (true);
+drop policy if exists "Users can update their own profile" on public.profiles;
+create policy "Users can update their own profile" on public.profiles
+for update to authenticated using (id = (select auth.uid()))
 with check (id = (select auth.uid()));
 
-create policy "Trip members can read their trips"
-on public.trips for select to authenticated
-using ((select public.is_trip_member(id)));
-
+drop policy if exists "Trip members can read their trips" on public.trips;
+create policy "Trip members can read their trips" on public.trips
+for select to authenticated using (
+  created_by = (select auth.uid()) or (select public.is_trip_member(id))
+);
 drop policy if exists "Authenticated users can create trips" on public.trips;
-create policy "Authenticated users can create trips"
-on public.trips for insert to authenticated
-with check (auth.uid() is not null);
+drop policy if exists "Permettre la création de voyages" on public.trips;
+create policy "Authenticated users can create trips" on public.trips
+for insert to authenticated with check (
+  (select auth.uid()) is not null and created_by = (select auth.uid())
+);
+drop policy if exists "Trip members can update their trips" on public.trips;
+drop policy if exists "Trip admins can update their trips" on public.trips;
+create policy "Trip admins can update their trips" on public.trips
+for update to authenticated using ((select public.is_trip_owner(id)))
+with check ((select public.is_trip_owner(id)));
+drop policy if exists "Trip members can delete their trips" on public.trips;
+drop policy if exists "Trip admins can delete their trips" on public.trips;
+create policy "Trip admins can delete their trips" on public.trips
+for delete to authenticated using ((select public.is_trip_owner(id)));
 
-create policy "Trip members can update their trips"
-on public.trips for update to authenticated
-using ((select public.is_trip_member(id)))
-with check ((select public.is_trip_member(id)));
+drop policy if exists "Trip members can read trip membership" on public.trip_members;
+drop policy if exists "Trip members can read trip memberships" on public.trip_members;
+create policy "Trip members can read trip memberships" on public.trip_members
+for select to authenticated using ((select public.is_trip_member(trip_id)));
+drop policy if exists "Trip admins can add members" on public.trip_members;
+drop policy if exists "Trip admins can add trip members" on public.trip_members;
+create policy "Trip admins can add trip members" on public.trip_members
+for insert to authenticated with check ((select public.is_trip_owner(trip_id)));
+drop policy if exists "Trip admins can update members" on public.trip_members;
+drop policy if exists "Trip admins can update trip members" on public.trip_members;
+create policy "Trip admins can update trip members" on public.trip_members
+for update to authenticated using ((select public.is_trip_owner(trip_id)))
+with check ((select public.is_trip_owner(trip_id)));
+drop policy if exists "Trip admins can remove members" on public.trip_members;
+drop policy if exists "Trip admins can remove trip members" on public.trip_members;
+create policy "Trip admins can remove trip members" on public.trip_members
+for delete to authenticated using ((select public.is_trip_owner(trip_id)));
 
-create policy "Trip members can delete their trips"
-on public.trips for delete to authenticated
-using ((select public.is_trip_member(id)));
+drop policy if exists "Trip members can read journal posts" on public.journal_posts;
+create policy "Trip members can read journal posts" on public.journal_posts
+for select to authenticated using ((select public.is_trip_member(trip_id)));
+drop policy if exists "Writers can create journal posts" on public.journal_posts;
+drop policy if exists "Trip travelers can publish journal posts" on public.journal_posts;
+create policy "Writers can create journal posts" on public.journal_posts
+for insert to authenticated with check (
+  (select public.can_write_trip(trip_id)) and user_id = (select auth.uid())
+);
+drop policy if exists "Writers can update journal posts" on public.journal_posts;
+drop policy if exists "Trip travelers can update journal posts" on public.journal_posts;
+create policy "Writers can update journal posts" on public.journal_posts
+for update to authenticated using ((select public.can_write_trip(trip_id)))
+with check ((select public.can_write_trip(trip_id)) and user_id = (select auth.uid()));
+drop policy if exists "Writers can delete journal posts" on public.journal_posts;
+drop policy if exists "Trip travelers can delete journal posts" on public.journal_posts;
+create policy "Writers can delete journal posts" on public.journal_posts
+for delete to authenticated using ((select public.can_write_trip(trip_id)));
 
-create policy "Trip members can read trip membership"
-on public.trip_members for select to authenticated
-using ((select public.is_trip_member(trip_id)));
+drop policy if exists "Trip members can read expenses" on public.expenses;
+create policy "Trip members can read expenses" on public.expenses
+for select to authenticated using ((select public.can_write_trip(trip_id)));
+drop policy if exists "Writers can create expenses" on public.expenses;
+drop policy if exists "Trip travelers can create expenses" on public.expenses;
+create policy "Writers can create expenses" on public.expenses
+for insert to authenticated with check (
+  (select public.can_write_trip(trip_id)) and payer_id = (select auth.uid())
+  and (reimbursed_to is null or (select public.is_trip_member(trip_id)))
+);
+drop policy if exists "Writers can update expenses" on public.expenses;
+drop policy if exists "Trip travelers can update expenses" on public.expenses;
+create policy "Writers can update expenses" on public.expenses
+for update to authenticated using ((select public.can_write_trip(trip_id)))
+with check ((select public.can_write_trip(trip_id)) and payer_id = (select auth.uid()));
+drop policy if exists "Writers can delete expenses" on public.expenses;
+drop policy if exists "Trip travelers can delete expenses" on public.expenses;
+create policy "Writers can delete expenses" on public.expenses
+for delete to authenticated using ((select public.can_write_trip(trip_id)));
 
-create policy "Trip admins can add members"
-on public.trip_members for insert to authenticated
-with check ((select public.is_trip_admin(trip_id)));
+drop policy if exists "Trip members can read locations" on public.locations;
+create policy "Trip members can read locations" on public.locations
+for select to authenticated using ((select public.is_trip_member(trip_id)));
+drop policy if exists "Writers can create locations" on public.locations;
+create policy "Writers can create locations" on public.locations
+for insert to authenticated with check (
+  (select public.can_write_trip(trip_id)) and user_id = (select auth.uid())
+);
+drop policy if exists "Writers can update locations" on public.locations;
+create policy "Writers can update locations" on public.locations
+for update to authenticated using (
+  (select public.can_write_trip(trip_id)) and (user_id = (select auth.uid()) or (select public.is_trip_owner(trip_id)))
+)
+with check (
+  (select public.can_write_trip(trip_id)) and (user_id = (select auth.uid()) or (select public.is_trip_owner(trip_id)))
+);
+drop policy if exists "Writers can delete locations" on public.locations;
+create policy "Writers can delete locations" on public.locations
+for delete to authenticated using (
+  (select public.can_write_trip(trip_id)) and (user_id = (select auth.uid()) or (select public.is_trip_owner(trip_id)))
+);
 
-create policy "Trip admins can update members"
-on public.trip_members for update to authenticated
-using ((select public.is_trip_admin(trip_id)))
-with check ((select public.is_trip_admin(trip_id)));
+drop policy if exists "Trip members can read documents" on public.documents;
+create policy "Trip members can read documents" on public.documents
+for select to authenticated using ((select public.can_write_trip(trip_id)));
+drop policy if exists "Writers can create documents" on public.documents;
+create policy "Writers can create documents" on public.documents
+for insert to authenticated with check (
+  (select public.can_write_trip(trip_id)) and user_id = (select auth.uid())
+);
+drop policy if exists "Writers can update documents" on public.documents;
+create policy "Writers can update documents" on public.documents
+for update to authenticated using (
+  (select public.can_write_trip(trip_id))
+  and (user_id = (select auth.uid()) or (select public.is_trip_owner(trip_id)))
+)
+with check (
+  (select public.can_write_trip(trip_id))
+  and (user_id = (select auth.uid()) or (select public.is_trip_owner(trip_id)))
+);
+drop policy if exists "Writers can delete documents" on public.documents;
+create policy "Writers can delete documents" on public.documents
+for delete to authenticated using ((select public.can_write_trip(trip_id)));
 
-create policy "Trip admins can remove members"
-on public.trip_members for delete to authenticated
-using ((select public.is_trip_admin(trip_id)));
-
--- Relative members can read trip content; only admins and travelers can change it.
-
-create policy "Trip members can read journal posts"
-on public.journal_posts for select to authenticated
-using ((select public.is_trip_member(trip_id)));
-
-create policy "Writers can create journal posts"
-on public.journal_posts for insert to authenticated
+drop policy if exists "Trip members can read places" on public.places;
+create policy "Trip members can read places" on public.places
+for select to authenticated using ((select public.is_trip_member(trip_id)));
+drop policy if exists "Writers can create places" on public.places;
+create policy "Writers can create places" on public.places
+for insert to authenticated with check (
+  (select public.can_write_trip(trip_id)) and user_id = (select auth.uid())
+);
+drop policy if exists "Writers can update places" on public.places;
+create policy "Writers can update places" on public.places
+for update to authenticated using ((select public.can_write_trip(trip_id)))
 with check ((select public.can_write_trip(trip_id)));
+drop policy if exists "Writers can delete places" on public.places;
+create policy "Writers can delete places" on public.places
+for delete to authenticated using ((select public.can_write_trip(trip_id)));
 
-create policy "Writers can update journal posts"
-on public.journal_posts for update to authenticated
-using ((select public.can_write_trip(trip_id)))
+drop policy if exists "Trip members can read day schedule" on public.day_schedule;
+create policy "Trip members can read day schedule" on public.day_schedule
+for select to authenticated using ((select public.is_trip_member(trip_id)));
+drop policy if exists "Writers can create day schedule" on public.day_schedule;
+create policy "Writers can create day schedule" on public.day_schedule
+for insert to authenticated with check (
+  (select public.can_write_trip(trip_id)) and created_by = (select auth.uid())
+);
+drop policy if exists "Writers can update day schedule" on public.day_schedule;
+create policy "Writers can update day schedule" on public.day_schedule
+for update to authenticated using ((select public.can_write_trip(trip_id)))
 with check ((select public.can_write_trip(trip_id)));
+drop policy if exists "Writers can delete day schedule" on public.day_schedule;
+create policy "Writers can delete day schedule" on public.day_schedule
+for delete to authenticated using ((select public.can_write_trip(trip_id)));
 
-create policy "Writers can delete journal posts"
-on public.journal_posts for delete to authenticated
-using ((select public.can_write_trip(trip_id)));
-
-create policy "Trip members can read expenses"
-on public.expenses for select to authenticated
-using ((select public.is_trip_member(trip_id)));
-
-create policy "Writers can create expenses"
-on public.expenses for insert to authenticated
+drop policy if exists "Trip members can read departure checklist" on public.departure_checklist;
+create policy "Trip members can read departure checklist" on public.departure_checklist
+for select to authenticated using ((select public.is_trip_member(trip_id)));
+drop policy if exists "Writers can create departure checklist" on public.departure_checklist;
+create policy "Writers can create departure checklist" on public.departure_checklist
+for insert to authenticated with check (
+  (select public.can_write_trip(trip_id)) and created_by = (select auth.uid())
+);
+drop policy if exists "Writers can update departure checklist" on public.departure_checklist;
+create policy "Writers can update departure checklist" on public.departure_checklist
+for update to authenticated using ((select public.can_write_trip(trip_id)))
 with check ((select public.can_write_trip(trip_id)));
+drop policy if exists "Writers can delete departure checklist" on public.departure_checklist;
+create policy "Writers can delete departure checklist" on public.departure_checklist
+for delete to authenticated using ((select public.can_write_trip(trip_id)));
 
-create policy "Writers can update expenses"
-on public.expenses for update to authenticated
-using ((select public.can_write_trip(trip_id)))
-with check ((select public.can_write_trip(trip_id)));
-
-create policy "Writers can delete expenses"
-on public.expenses for delete to authenticated
-using ((select public.can_write_trip(trip_id)));
-
-create policy "Trip members can read locations"
-on public.locations for select to authenticated
-using ((select public.is_trip_member(trip_id)));
-
-create policy "Writers can create locations"
-on public.locations for insert to authenticated
-with check ((select public.can_write_trip(trip_id)));
-
-create policy "Writers can update locations"
-on public.locations for update to authenticated
-using ((select public.can_write_trip(trip_id)))
-with check ((select public.can_write_trip(trip_id)));
-
-create policy "Writers can delete locations"
-on public.locations for delete to authenticated
-using ((select public.can_write_trip(trip_id)));
-
-create policy "Trip members can read documents"
-on public.documents for select to authenticated
-using ((select public.is_trip_member(trip_id)));
-
-create policy "Writers can create documents"
-on public.documents for insert to authenticated
-with check ((select public.can_write_trip(trip_id)));
-
-create policy "Writers can update documents"
-on public.documents for update to authenticated
-using ((select public.can_write_trip(trip_id)))
-with check ((select public.can_write_trip(trip_id)));
-
-create policy "Writers can delete documents"
-on public.documents for delete to authenticated
-using ((select public.can_write_trip(trip_id)));
-
--- Explicit grants complement RLS; profile rows are only writable through UPDATE.
+revoke all on public.trip_invitations from public, anon, authenticated;
 
 revoke all on public.profiles, public.trips, public.trip_members,
-  public.journal_posts, public.expenses, public.locations, public.documents
+  public.journal_posts, public.expenses, public.locations, public.documents,
+  public.places, public.day_schedule, public.departure_checklist
 from public, anon, authenticated;
-
 grant select on public.profiles to authenticated;
 grant update (display_name) on public.profiles to authenticated;
-grant select, insert, update, delete on public.trips to authenticated;
-grant select, insert, update, delete on public.trip_members to authenticated;
-grant select, insert, update, delete on public.journal_posts, public.expenses,
-  public.locations, public.documents to authenticated;
+grant select, insert, delete on public.trips to authenticated;
+revoke update (created_by) on public.trips from authenticated;
+grant update (title, destination, start_date, end_date, primary_color, theme_mode)
+  on public.trips to authenticated;
+grant select, insert, update, delete on public.trip_members,
+  public.journal_posts, public.expenses, public.locations, public.documents,
+  public.places, public.day_schedule, public.departure_checklist
+to authenticated;
+
+-- Private buckets: every object starts with its trip UUID and uploader UUID.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('place-covers', 'place-covers', false, 8388608, array['image/jpeg', 'image/png', 'image/webp']),
+  ('journal-media', 'journal-media', false, 26214400, array['image/jpeg', 'image/png', 'image/webp']),
+  ('travel-documents', 'travel-documents', false, 15728640, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update
+set name = excluded.name,
+    public = false,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Trip members read place covers" on storage.objects;
+create policy "Trip members read place covers" on storage.objects
+for select to authenticated using (
+  bucket_id = 'place-covers'
+  and (select public.is_trip_member(public.storage_path_trip_id(name)))
+);
+drop policy if exists "Trip writers upload place covers" on storage.objects;
+create policy "Trip writers upload place covers" on storage.objects
+for insert to authenticated with check (
+  bucket_id = 'place-covers'
+  and split_part(name, '/', 2) = (select auth.uid())::text
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+);
+drop policy if exists "Trip writers update place covers" on storage.objects;
+create policy "Trip writers update place covers" on storage.objects
+for update to authenticated using (
+  bucket_id = 'place-covers'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+  and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+) with check (
+  bucket_id = 'place-covers'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+  and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+);
+drop policy if exists "Trip writers delete place covers" on storage.objects;
+create policy "Trip writers delete place covers" on storage.objects
+for delete to authenticated using (
+  bucket_id = 'place-covers'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+  and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+);
+
+drop policy if exists "Trip members read journal media" on storage.objects;
+create policy "Trip members read journal media" on storage.objects
+for select to authenticated using (
+  bucket_id = 'journal-media'
+  and (select public.is_trip_member(public.storage_path_trip_id(name)))
+);
+drop policy if exists "Trip writers upload journal media" on storage.objects;
+create policy "Trip writers upload journal media" on storage.objects
+for insert to authenticated with check (
+  bucket_id = 'journal-media'
+  and split_part(name, '/', 2) = (select auth.uid())::text
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+);
+drop policy if exists "Trip writers update journal media" on storage.objects;
+create policy "Trip writers update journal media" on storage.objects
+for update to authenticated using (
+  bucket_id = 'journal-media'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+  and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+) with check (
+  bucket_id = 'journal-media'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+  and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+);
+drop policy if exists "Trip writers delete journal media" on storage.objects;
+create policy "Trip writers delete journal media" on storage.objects
+for delete to authenticated using (
+  bucket_id = 'journal-media'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+  and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+);
+
+drop policy if exists "Trip members read travel documents" on storage.objects;
+drop policy if exists "Trip writers read travel documents" on storage.objects;
+create policy "Trip writers read travel documents" on storage.objects
+for select to authenticated using (
+  bucket_id = 'travel-documents'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+);
+drop policy if exists "Trip writers upload travel documents" on storage.objects;
+create policy "Trip writers upload travel documents" on storage.objects
+for insert to authenticated with check (
+  bucket_id = 'travel-documents'
+  and split_part(name, '/', 2) = (select auth.uid())::text
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+);
+drop policy if exists "Trip writers update travel documents" on storage.objects;
+create policy "Trip writers update travel documents" on storage.objects
+for update to authenticated using (
+  bucket_id = 'travel-documents'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+  and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+) with check (
+  bucket_id = 'travel-documents'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+  and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+);
+drop policy if exists "Trip writers delete travel documents" on storage.objects;
+create policy "Trip writers delete travel documents" on storage.objects
+for delete to authenticated using (
+  bucket_id = 'travel-documents'
+  and (select public.can_write_trip(public.storage_path_trip_id(name)))
+  and (split_part(name, '/', 2) = (select auth.uid())::text or (select public.is_trip_owner(public.storage_path_trip_id(name))))
+);
+
+-- Realtime subscriptions are trip-filtered by the client and RLS-filtered here.
+do $$
+declare
+  table_name text;
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach table_name in array array[
+      'trips', 'trip_members', 'journal_posts', 'expenses', 'locations',
+      'documents', 'places', 'day_schedule', 'departure_checklist'
+    ]
+    loop
+      if not exists (
+        select 1 from pg_publication_tables
+        where pubname = 'supabase_realtime'
+          and schemaname = 'public'
+          and tablename = table_name
+      ) then
+        execute format('alter publication supabase_realtime add table public.%I', table_name);
+      end if;
+    end loop;
+  end if;
+end;
+$$;
+
+notify pgrst, 'reload schema';
 
 commit;

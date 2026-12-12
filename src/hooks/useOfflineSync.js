@@ -1,6 +1,7 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { getPendingFamilyUpdateCount, syncQueuedFamilyUpdates } from "../services/timelineService";
 import { supabase } from "../services/supabaseClient";
+import getErrorMessage from "../utils/getErrorMessage";
 
 const OfflineSyncContext = createContext(null);
 
@@ -23,7 +24,7 @@ function useOfflineSync() {
       await syncQueuedFamilyUpdates();
       await refreshPendingCount();
     } catch (syncError) {
-      setError(`La synchronisation du journal a échoué. ${syncError.message}`);
+      setError(`La synchronisation du journal a échoué. ${getErrorMessage(syncError)}`);
       await refreshPendingCount();
     } finally {
       syncInProgress.current = false;

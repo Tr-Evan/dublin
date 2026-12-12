@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Archive, FileLock2, LoaderCircle, Plus, Upload } from "lucide-react";
 import { useAdminAuth } from "../../auth/AdminAuth";
-import { cacheDocumentForOffline, deleteOfflineDocument, deleteTravelDocument, documentSlots, getOfflineDocuments, saveTravelDocumentOffline, uploadTravelDocument } from "../../services/documentService";
+import { useTrip } from "../../contexts/TripContext";
+import { cacheDocumentForOffline, deleteOfflineDocument, deleteTravelDocument, getOfflineDocuments, saveTravelDocumentOffline, uploadTravelDocument } from "../../services/documentService";
 import Badge from "../ui/Badge";
 import Button from "../ui/Button";
 import SectionHeading from "../ui/SectionHeading";
@@ -9,9 +10,11 @@ import DocumentFilePicker from "./DocumentFilePicker";
 import DocumentPreview from "./DocumentPreview";
 import VaultDocumentList from "./VaultDocumentList";
 import useVaultDocuments from "./useVaultDocuments";
+import getErrorMessage from "../../utils/getErrorMessage";
 
 export default function VaultManager() {
   const { session } = useAdminAuth();
+  const { tripId } = useTrip();
   const vault = useVaultDocuments();
   const [title, setTitle] = useState("");
   const [freeFile, setFreeFile] = useState(null);
@@ -30,19 +33,23 @@ export default function VaultManager() {
     vault.setError("");
     setSaving(busyKey);
     try {
-      const saved = await uploadTravelDocument({ file, title: documentTitle, slotKey, userId: session.user.id });
-      if (slotKey) {
-        const oldOfflineFiles = (await getOfflineDocuments()).filter((document) => document.slotKey === slotKey && document.id !== saved.id);
-        for (const oldFile of oldOfflineFiles) await deleteOfflineDocument(oldFile.id);
-      }
+      const saved = await uploadTravelDocument({ tripId, file, title: documentTitle, slotKey, userId: session.user.id });
+      const warnings = [];
       if (slotKey) {
         try {
+          const oldOfflineFiles = (await getOfflineDocuments()).filter((document) => document.tripId === tripId && document.slotKey === slotKey && document.id !== saved.id);
+          for (const oldFile of oldOfflineFiles) await deleteOfflineDocument(oldFile.id);
+        } catch (cleanupError) {
+          warnings.push(`L'ancienne copie hors ligne n'a pas pu être nettoyée : ${getErrorMessage(cleanupError)}`);
+        }
+        try {
           const { persistent } = await saveTravelDocumentOffline(saved, saved.compressedFile);
-          vault.setOfflineWarning(persistent ? "" : "Document importé, mais le navigateur ne garantit pas sa conservation hors ligne après un nettoyage du stockage.");
+          if (!persistent) warnings.push("Le navigateur ne garantit pas la conservation de la copie hors ligne après un nettoyage du stockage.");
         } catch (offlineError) {
-          vault.setError(`Document importé, mais sa copie hors ligne n'a pas pu être enregistrée : ${offlineError.message}`);
+          warnings.push(`La copie hors ligne n'a pas pu être enregistrée : ${getErrorMessage(offlineError)}`);
         }
       }
+      vault.setOfflineWarning(warnings.join(" "));
       await vault.refresh();
       if (slotKey) setSlotFiles((current) => ({ ...current, [slotKey]: null }));
       else {
@@ -50,7 +57,7 @@ export default function VaultManager() {
         setTitle("");
       }
     } catch (uploadError) {
-      vault.setError(`Impossible d'importer le document. ${uploadError.message}`);
+      vault.setError(`Impossible d'importer le document. ${getErrorMessage(uploadError)}`);
     } finally {
       setSaving("");
     }
@@ -65,7 +72,7 @@ export default function VaultManager() {
       await vault.refresh();
       if (!persistent) vault.setOfflineWarning("Le document est enregistré hors ligne, mais le navigateur ne garantit pas sa conservation après un nettoyage du stockage.");
     } catch (downloadError) {
-      vault.setError(downloadError.message);
+      vault.setError(getErrorMessage(downloadError));
     } finally {
       vault.setBusy("");
     }
@@ -76,11 +83,11 @@ export default function VaultManager() {
     vault.setBusy(document.id);
     vault.setError("");
     try {
-      if (vault.documents.some((item) => item.id === document.id)) await deleteTravelDocument(document);
+      if (vault.documents.some((item) => item.id === document.id)) await deleteTravelDocument(tripId, document);
       else await deleteOfflineDocument(document.id);
       await vault.refresh();
     } catch (deleteError) {
-      vault.setError(`Impossible de supprimer le document. ${deleteError.message}`);
+      vault.setError(`Impossible de supprimer le document. ${getErrorMessage(deleteError)}`);
     } finally {
       vault.setBusy("");
     }
@@ -89,7 +96,7 @@ export default function VaultManager() {
   return (
     <div className="space-y-8">
       <SectionHeading eyebrow="Administration · privé" title="Gestion du coffre-fort" description="Ajoutez, remplacez ou supprimez les images des billets et documents privés du voyage." />
-      <p className="rounded-2xl border border-mint/15 bg-mint/[0.04] p-4 text-sm leading-6 text-slate-300">Images JPEG, PNG ou WebP uniquement · 25 Mo maximum par image. Elles sont compressées avant l'envoi (300 Ko max). Astuce : faites une capture d'écran de vos billets PDF.</p>
+      <p className="rounded-2xl border border-mint/15 bg-mint/[0.04] p-4 text-sm leading-6 text-slate-300">Images JPEG, PNG ou WebP uniquement · 15 Mo maximum par image. Elles sont compressées avant l'envoi (300 Ko max). Astuce : faites une capture d'écran de vos billets PDF.</p>
       {vault.offline && <p role="status" className="rounded-2xl border border-amber-200/15 bg-amber-200/[0.05] p-4 text-sm text-amber-100">Hors connexion : les documents enregistrés sur cet appareil restent consultables, mais les imports et suppressions sont désactivés.</p>}
       {vault.offlineWarning && <p role="status" className="rounded-2xl border border-amber-200/15 bg-amber-200/[0.05] p-4 text-sm text-amber-100">{vault.offlineWarning}</p>}
       {vault.error && <p role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">{vault.error}</p>}
@@ -97,7 +104,7 @@ export default function VaultManager() {
       <section>
         <div className="mb-4 flex items-center gap-3"><Archive size={19} className="text-mint" /><h2 className="text-lg font-semibold text-white">Billets d'avion</h2></div>
         <div className="grid gap-3 sm:grid-cols-2">
-          {documentSlots.map((slot) => {
+          {vault.documentSlots.map((slot) => {
             const existing = vault.documents.find((document) => document.slot_key === slot.key)
               ?? vault.savedOffline.find((document) => document.slotKey === slot.key);
             const selectedFile = slotFiles[slot.key] ?? null;
@@ -118,7 +125,7 @@ export default function VaultManager() {
       <section>
         <div className="mb-4 flex items-center gap-3"><Plus size={19} className="text-mint" /><h2 className="text-lg font-semibold text-white">Autres documents</h2></div>
         <form onSubmit={(event) => { event.preventDefault(); void upload(freeFile, title, null, "free"); }} className="glass-card grid gap-3 rounded-3xl p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <label className="text-xs font-medium text-slate-300">Nom du document<input required maxLength={120} value={title} disabled={vault.offline} onChange={(event) => setTitle(event.target.value)} placeholder="Réservation Trinity College" className="mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-ink/80 px-3 text-sm text-white outline-none focus:border-mint/40" /></label>
+          <label className="text-xs font-medium text-slate-300">Nom du document<input required maxLength={120} value={title} disabled={vault.offline} onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Réservation du logement" className="mt-2 min-h-11 w-full rounded-xl border border-white/10 bg-ink/80 px-3 text-sm text-white outline-none focus:border-mint/40" /></label>
           <DocumentFilePicker selectedFile={freeFile} disabled={vault.offline || saving === "free"} onFile={setFreeFile} />
           <Button type="submit" icon={saving === "free" ? LoaderCircle : Upload} disabled={vault.offline || saving === "free" || !freeFile}>{saving === "free" ? "Importation…" : "Importer"}</Button>
         </form>

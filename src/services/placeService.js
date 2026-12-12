@@ -1,8 +1,6 @@
-import { pubs, restaurants, visits } from "../data/itineraryData";
 import { supabase } from "./supabaseClient";
 
-const legacyPlaces = { visite: visits, food: restaurants, pub: pubs };
-const cacheKey = (kind) => `dublin-v2:places:${kind}`;
+const cacheKey = (tripId, kind) => `trip-v1:${tripId}:places:${kind}`;
 
 function parseTransportDetails(value) {
   if (!value) return null;
@@ -17,9 +15,14 @@ function parseTransportDetails(value) {
   }
 }
 
-function fromRow(row) {
+async function fromRow(row) {
   const imagePaths = row.image_paths?.length ? row.image_paths : row.image_path ? [row.image_path] : [];
-  const imageUrls = imagePaths.map((path) => supabase.storage.from("place-covers").getPublicUrl(path).data.publicUrl);
+  const signedImages = await Promise.all(imagePaths.map(async (path) => {
+    const { data, error } = await supabase.storage.from("place-covers").createSignedUrl(path, 3600);
+    if (error) throw new Error(error.message);
+    return data.signedUrl;
+  }));
+  const imageUrls = signedImages;
   return {
     id: row.id,
     kind: row.kind,
@@ -77,41 +80,46 @@ function toRow(place, kind) {
   };
 }
 
-export async function getPlaces(kind) {
-  if (!supabase) return legacyPlaces[kind] ?? [];
+export async function getPlaces(tripId, kind) {
+  if (!supabase) return [];
+  if (!tripId) throw new Error("Aucun voyage n'est sélectionné.");
 
-  const { data, error } = await supabase.from("places").select("*").eq("kind", kind).order("name");
+  const { data, error } = await supabase.from("places").select("*").eq("trip_id", tripId).eq("kind", kind).order("name");
   if (error) throw new Error(error.message);
 
-  const places = (data ?? []).map(fromRow);
+  const places = await Promise.all((data ?? []).map(fromRow));
   try {
-    localStorage.setItem(cacheKey(kind), JSON.stringify(places));
+    localStorage.setItem(cacheKey(tripId, kind), JSON.stringify(places));
   } catch {
     // The in-memory result remains usable when browser storage is unavailable.
   }
   return places;
 }
 
-export function getCachedPlaces(kind) {
+export function getCachedPlaces(tripId, kind) {
+  if (!tripId) return [];
   try {
-    const cached = localStorage.getItem(cacheKey(kind));
+    const cached = localStorage.getItem(cacheKey(tripId, kind));
     return cached ? JSON.parse(cached) : [];
   } catch {
     return [];
   }
 }
 
-export async function savePlace(place, kind) {
+export async function savePlace(tripId, userId, place, kind) {
   if (!supabase) throw new Error("Configurez Supabase avant d'enregistrer une adresse.");
-  const { data, error } = await supabase.from("places").upsert(toRow(place, kind)).select("*").single();
+  if (!tripId || !userId) throw new Error("Connectez-vous au voyage avant d'enregistrer une adresse.");
+  const row = { ...toRow(place, kind), trip_id: tripId, user_id: userId };
+  const { data, error } = await supabase.from("places").upsert(row, { onConflict: "trip_id,id" }).select("*").single();
   if (error) throw new Error(error.message);
   return fromRow(data);
 }
 
-export async function deletePlace(place) {
+export async function deletePlace(tripId, place) {
   if (!supabase) throw new Error("Configurez Supabase avant de supprimer une adresse.");
+  if (!tripId) throw new Error("Aucun voyage n'est sélectionné.");
 
-  const { error } = await supabase.from("places").delete().eq("id", place.id);
+  const { error } = await supabase.from("places").delete().eq("trip_id", tripId).eq("id", place.id);
   if (error) throw new Error(error.message);
 
   const paths = place.imagePaths?.length ? place.imagePaths : place.imagePath ? [place.imagePath] : [];
@@ -144,8 +152,9 @@ async function prepareCoverImage(file) {
   }
 }
 
-export async function uploadPlaceImages(files) {
+export async function uploadPlaceImages(files, tripId, userId) {
   if (!supabase) throw new Error("Configurez Supabase avant d'importer une photo.");
+  if (!tripId || !userId) throw new Error("Connectez-vous au voyage avant d'importer une photo.");
   if (!files.length) return [];
   if (files.length > 8) throw new Error("Import limité à 8 photos par lieu.");
   const uploadedPaths = [];
@@ -154,7 +163,7 @@ export async function uploadPlaceImages(files) {
       if (file.size > 8 * 1024 * 1024) throw new Error(`« ${file.name} » dépasse la limite de 8 Mo.`);
       if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error(`« ${file.name} » n'est pas au format JPEG, PNG ou WebP.`);
       const image = await prepareCoverImage(file);
-      const path = `places/${crypto.randomUUID()}.jpg`;
+      const path = `${tripId}/${userId}/places/${crypto.randomUUID()}.jpg`;
       const { error } = await supabase.storage.from("place-covers").upload(path, image, {
         contentType: image.type,
         upsert: false,
@@ -177,48 +186,4 @@ export async function deletePlaceImages(paths) {
   if (!paths.length) return;
   const { error } = await supabase.storage.from("place-covers").remove(paths);
   if (error) throw new Error(error.message);
-}
-
-export async function seedInitialPlaces() {
-  if (!supabase) throw new Error("Configurez Supabase avant d'initialiser les adresses.");
-  const rows = getStaticPlaceRows();
-  const { error } = await supabase.from("places").upsert(rows, {
-    onConflict: "id",
-    ignoreDuplicates: true,
-  });
-  if (error) throw new Error(error.message);
-}
-
-function getStaticPlaceRows() {
-  return [
-    ...visits.map((place) => toRow(place, "visite")),
-    ...restaurants.map((place) => toRow(place, "food")),
-    ...pubs.map((place) => toRow(place, "pub")),
-  ];
-}
-
-export async function syncItineraryMetadata() {
-  if (!supabase) throw new Error("Configurez Supabase avant de synchroniser les adresses.");
-
-  await seedInitialPlaces();
-  const rows = getStaticPlaceRows();
-
-  for (const row of rows) {
-    const { data, error } = await supabase
-      .from("places")
-      .update({
-        official_website: row.official_website,
-        booking_link: row.booking_link,
-        price_range: row.price_range,
-        transport_details: row.transport_details,
-      })
-      .eq("id", row.id)
-      .select("id")
-      .maybeSingle();
-
-    if (error) throw new Error(`Synchronisation de « ${row.name} » impossible : ${error.message}`);
-    if (!data) throw new Error(`Le lieu « ${row.name} » n'a pas été trouvé après son initialisation.`);
-  }
-
-  return rows.length;
 }

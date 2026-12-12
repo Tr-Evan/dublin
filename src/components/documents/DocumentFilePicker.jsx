@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Upload } from "lucide-react";
 import { validateTravelDocument } from "../../services/documentService";
+import getErrorMessage from "../../utils/getErrorMessage";
 
 export default function DocumentFilePicker({ selectedFile, onFile, disabled = false, compact = false }) {
   const [dragging, setDragging] = useState(false);
@@ -23,9 +24,9 @@ export default function DocumentFilePicker({ selectedFile, onFile, disabled = fa
         name: file.name,
         type: file.type || "(MIME vide, fréquent sur mobile)",
         size: file.size,
-        error: validationError.message,
+        error: getErrorMessage(validationError),
       });
-      setError("Format non supporté ou fichier trop lourd. Choisissez une image JPEG, PNG ou WebP de 25 Mo maximum.");
+      setError("Format non supporté ou fichier trop lourd. Choisissez une image JPEG, PNG ou WebP de 15 Mo maximum.");
       onFile(null);
     }
   }
@@ -44,13 +45,13 @@ export default function DocumentFilePicker({ selectedFile, onFile, disabled = fa
       >
         <Upload size={compact ? 16 : 20} className="text-mint" />
         <span className="max-w-full truncate text-xs font-medium text-slate-200">{selectedFile?.name ?? "Déposez un fichier ici ou appuyez pour le choisir"}</span>
-        {!compact && <span className="text-[11px] text-muted">{selectedFile ? `${(selectedFile.size / 1024 / 1024).toFixed(1)} Mo` : "Image JPEG, PNG ou WebP · 25 Mo max"}</span>}
+        {!compact && <span className="text-[11px] text-muted">{selectedFile ? `${(selectedFile.size / 1024 / 1024).toFixed(1)} Mo` : "Image JPEG, PNG ou WebP · 15 Mo max"}</span>}
         {!compact && <span className="text-[11px] text-mint/80">Astuce : Faites une capture d'écran de vos billets PDF.</span>}
         <input
           className="sr-only"
           type="file"
           disabled={disabled}
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp"
           onChange={(event) => {
             acceptFile(event.currentTarget.files?.item(0) ?? null);
             event.currentTarget.value = "";

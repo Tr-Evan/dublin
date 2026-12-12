@@ -1,5 +1,6 @@
-const weatherUrl = "https://api.open-meteo.com/v1/forecast?latitude=53.3498&longitude=-6.2603&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7&timezone=Europe%2FDublin";
-const weatherCacheKey = "dublin-v4:weather";
+const geocodingUrl = "https://geocoding-api.open-meteo.com/v1/search";
+const forecastUrl = "https://api.open-meteo.com/v1/forecast";
+const cacheKey = (destination) => `trip-weather-v1:${destination.trim().toLocaleLowerCase("fr")}`;
 
 export const weatherConditions = {
   0: { label: "Ciel dégagé", icon: "sun" },
@@ -32,17 +33,40 @@ export const weatherConditions = {
   99: { label: "Orage et grêle", icon: "storm" },
 };
 
-export function getCachedWeather() {
+export function getCachedWeather(destination) {
+  if (!destination) return null;
   try {
-    const cached = localStorage.getItem(weatherCacheKey);
+    const cached = localStorage.getItem(cacheKey(destination));
     return cached ? JSON.parse(cached) : null;
   } catch {
     return null;
   }
 }
 
-export async function getDublinWeather(signal) {
-  const response = await fetch(weatherUrl, { signal, headers: { Accept: "application/json" } });
+export async function getTripWeather(destination, signal) {
+  const searchTerm = destination?.split(",")[0].trim();
+  if (!searchTerm) throw new Error("La destination de ce voyage n'est pas renseignée.");
+
+  const geocoding = new URL(geocodingUrl);
+  geocoding.search = new URLSearchParams({ name: searchTerm, count: "1", language: "fr", format: "json" }).toString();
+  const geocodingResponse = await fetch(geocoding, { signal, headers: { Accept: "application/json" } });
+  if (!geocodingResponse.ok) throw new Error(`Le service de géolocalisation répond ${geocodingResponse.status}.`);
+  const { results } = await geocodingResponse.json();
+  const location = results?.[0];
+  if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) {
+    throw new Error(`Aucune ville trouvée pour « ${destination} ».`);
+  }
+
+  const forecastRequest = new URL(forecastUrl);
+  forecastRequest.search = new URLSearchParams({
+    latitude: String(location.latitude),
+    longitude: String(location.longitude),
+    current: "temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+    forecast_days: "7",
+    timezone: location.timezone || "auto",
+  }).toString();
+  const response = await fetch(forecastRequest, { signal, headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error(`Le service météo répond ${response.status}.`);
   const result = await response.json();
   const current = result.current;
@@ -73,7 +97,7 @@ export async function getDublinWeather(signal) {
   };
 
   try {
-    localStorage.setItem(weatherCacheKey, JSON.stringify(weather));
+    localStorage.setItem(cacheKey(destination), JSON.stringify(weather));
   } catch {
     // Live weather remains available when browser storage is full or disabled.
   }

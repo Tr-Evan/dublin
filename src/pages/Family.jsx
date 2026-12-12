@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { CalendarDays, Camera, Check, Clock3, LockKeyhole, MapPin, Sparkles } from "lucide-react";
 import LocationSharingControl from "../components/admin/LocationSharingControl";
@@ -5,15 +6,10 @@ import FamilyMap from "../components/family/FamilyMap";
 import Badge from "../components/ui/Badge";
 import SectionHeading from "../components/ui/SectionHeading";
 import ImageGallery from "../components/ui/ImageGallery";
+import { useTrip } from "../contexts/TripContext";
 import useFamilyUpdates from "../hooks/useFamilyUpdates";
 import useSchedule from "../hooks/useSchedule";
-import { trip } from "../data/itineraryData";
 import { supabase } from "../services/supabaseClient";
-
-const tripDays = Array.from({ length: 4 }, (_, index) => {
-  const date = new Date(2026, 9, 20 + index, 12);
-  return { key: `2026-10-${String(20 + index).padStart(2, "0")}`, date };
-});
 
 function FamilyUpdateCard({ update, isLast }) {
   const dateLabel = new Date(`${update.travel_date}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
@@ -22,9 +18,9 @@ function FamilyUpdateCard({ update, isLast }) {
       <span className="absolute left-0 top-2 grid h-7 w-7 place-items-center rounded-full border border-mint/25 bg-ink text-mint"><Camera size={13} /></span>
       {!isLast && <span aria-hidden="true" className="absolute bottom-[-1.25rem] left-[13px] top-9 w-px bg-gradient-to-b from-mint/30 to-white/[0.06]" />}
       <article className="glass-card overflow-hidden rounded-3xl">
-        <ImageGallery images={update.photoUrls ?? (update.photoUrl ? [update.photoUrl] : [])} label={`Souvenir de Dublin : ${update.title}`} className="max-h-[30rem] h-64 sm:h-96" />
+        <ImageGallery images={update.photoUrls ?? (update.photoUrl ? [update.photoUrl] : [])} label={`Souvenir de voyage : ${update.title}`} className="max-h-[30rem] h-64 sm:h-96" />
         <div className="p-5 sm:p-6">
-          <div className="flex flex-wrap items-center gap-2"><Badge tone="mint">{dateLabel} · {update.travel_time.slice(0, 5)}</Badge><span className="text-[11px] text-muted">Dublin</span></div>
+          <div className="flex flex-wrap items-center gap-2"><Badge tone="mint">{dateLabel} · {update.travel_time.slice(0, 5)}</Badge></div>
           <h3 className="mt-3 text-lg font-semibold text-white sm:text-xl">{update.title}</h3>
           {update.description && <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-300">{update.description}</p>}
         </div>
@@ -34,6 +30,18 @@ function FamilyUpdateCard({ update, isLast }) {
 }
 
 export default function Family() {
+  const { trip } = useTrip();
+  const tripDays = useMemo(() => {
+    if (!trip?.startDate || !trip?.endDate) return [];
+    const first = new Date(`${trip.startDate}T12:00:00`);
+    const last = new Date(`${trip.endDate}T12:00:00`);
+    const days = [];
+    for (const date = new Date(first); date <= last; date.setDate(date.getDate() + 1)) {
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      days.push({ key, date: new Date(date) });
+    }
+    return days;
+  }, [trip?.startDate, trip?.endDate]);
   const { schedule, error: scheduleError } = useSchedule();
   const { updates, loading: updatesLoading, error: updatesError } = useFamilyUpdates();
   const configured = Boolean(supabase);
@@ -43,10 +51,10 @@ export default function Family() {
       <motion.section initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="hero-panel relative overflow-hidden rounded-[2rem] p-6 sm:p-9">
         <div className="absolute -right-12 -top-16 h-56 w-56 rounded-full bg-mint/[0.09] blur-3xl" />
         <div className="relative">
-          <Badge tone="mint" icon={Sparkles}>Enola & Evan.</Badge>
-          <h1 className="mt-5 text-3xl font-semibold tracking-tight text-white sm:text-5xl">Un petit coucou de Dublin</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Quatre jours de découvertes à Dublin. Retrouvez les photos et petits mots d’Enola & Evan au fil du séjour.</p>
-          <p className="mt-3 flex items-center gap-2 text-xs text-slate-400"><LockKeyhole size={14} className="text-mint" />La dernière position approximative reste visible publiquement, même après l'arrêt du suivi GPS.</p>
+          <Badge tone="mint" icon={Sparkles}>Membres du voyage</Badge>
+          <h1 className="mt-5 text-3xl font-semibold tracking-tight text-white sm:text-5xl">Un petit coucou de {trip?.destination}</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Retrouvez les photos et petits mots partagés au fil du séjour.</p>
+          <p className="mt-3 flex items-center gap-2 text-xs text-slate-400"><LockKeyhole size={14} className="text-mint" />La dernière position approximative reste visible aux membres du voyage, même après l'arrêt du suivi GPS.</p>
         </div>
       </motion.section>
 
@@ -55,7 +63,7 @@ export default function Family() {
       <LocationSharingControl />
 
       <section>
-        <SectionHeading eyebrow="20 — 23 octobre 2026" title="Le journal de bord" description={updatesLoading ? "Chargement des nouvelles…" : "Les nouvelles d’Enola & Evan, en temps réel."} />
+        <SectionHeading eyebrow={`${tripDays[0]?.date.toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) ?? ""} — ${tripDays[tripDays.length - 1]?.date.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) ?? ""}`} title="Le journal de bord" description={updatesLoading ? "Chargement des nouvelles…" : "Les nouvelles des voyageurs, en temps réel."} />
         {updatesError && <p role="alert" className="mb-4 rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">{updatesError}</p>}
         {updates.length || schedule.length ? (
           <div className="max-w-3xl">
@@ -78,13 +86,13 @@ export default function Family() {
           <div className="glass-card max-w-3xl rounded-3xl p-7 text-center sm:p-10">
             <Camera size={27} className="mx-auto text-mint" />
             <p className="mt-4 font-semibold text-white">{updatesLoading ? "On prépare les premières nouvelles…" : "Le voyage n'a pas encore commencé !"}</p>
-            <p className="mt-2 text-sm leading-6 text-slate-400">Les messages et photos d’Enola & Evan apparaîtront ici, du plus ancien au plus récent.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-400">Les messages et photos des voyageurs apparaîtront ici, du plus ancien au plus récent.</p>
           </div>
         )}
         {!updatesLoading && updates.length > 0 && updates.every((update) => !tripDays.some(({ key }) => key === update.travel_date)) && <p className="text-sm text-muted">Aucun souvenir pour ces dates pour le moment.</p>}
         {scheduleError && <p role="status" className="mt-4 text-sm text-slate-400">Le programme détaillé sera disponible aux voyageurs connectés. Les nouvelles du journal restent consultables ici.</p>}
       </section>
-      <p className="pb-3 text-center text-xs text-muted">{trip.title} · octobre 2026</p>
+      <p className="pb-3 text-center text-xs text-muted">{trip?.title}</p>
     </div>
   );
 }

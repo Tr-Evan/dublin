@@ -1,42 +1,42 @@
 import { supabase } from "./supabaseClient";
 
-export async function getSchedule() {
+function requireTripId(tripId) {
+  if (!tripId) throw new Error("Aucun voyage n'est sélectionné.");
+}
+
+export async function getSchedule(tripId) {
   if (!supabase) return [];
+  requireTripId(tripId);
   const { data, error } = await supabase
     .from("day_schedule")
-    .select("id, place_id, visit_date, sort_order, visited, places(id, kind, name, address)")
+    .select("id, trip_id, place_id, visit_date, sort_order, visited, places(id, kind, name, address)")
+    .eq("trip_id", tripId)
     .order("visit_date")
     .order("sort_order");
   if (error) throw new Error(error.message);
   return data ?? [];
 }
 
-export function getCachedSchedule() {
-  try {
-    localStorage.removeItem("dublin-v2:family-schedule");
-  } catch {
-    // The itinerary is never restored from a local public cache.
-  }
-  return [];
-}
-
-export async function setActivityDate(placeId, visitDate) {
+export async function setActivityDate(tripId, placeId, visitDate, userId) {
   if (!supabase) throw new Error("Configurez Supabase avant de planifier une visite.");
+  requireTripId(tripId);
   if (!visitDate) {
-    const { error } = await supabase.from("day_schedule").delete().eq("place_id", placeId);
+    const { error } = await supabase.from("day_schedule").delete().eq("trip_id", tripId).eq("place_id", placeId);
     if (error) throw new Error(error.message);
     return;
   }
+  if (!userId) throw new Error("Connectez-vous avant de planifier une visite.");
 
   const { error } = await supabase.from("day_schedule").upsert(
-    { place_id: placeId, visit_date: visitDate, visited: false },
-    { onConflict: "place_id" },
+    { trip_id: tripId, place_id: placeId, created_by: userId, visit_date: visitDate },
+    { onConflict: "trip_id,place_id" },
   );
   if (error) throw new Error(error.message);
 }
 
-export async function setActivityVisited(scheduleId, visited) {
+export async function setActivityVisited(tripId, scheduleId, visited) {
   if (!supabase) throw new Error("Configurez Supabase avant de modifier la progression.");
-  const { error } = await supabase.from("day_schedule").update({ visited }).eq("id", scheduleId);
+  requireTripId(tripId);
+  const { error } = await supabase.from("day_schedule").update({ visited }).eq("trip_id", tripId).eq("id", scheduleId);
   if (error) throw new Error(error.message);
 }

@@ -1,23 +1,23 @@
 {
   "id": "/",
-  "name": "Enola & Evan à Dublin",
-  "short_name": "Dublin 2026",
-  "description": "Le carnet de voyage partagé d’Enola & Evan à Dublin.",
+  "name": "HeyHans — Concierge de Voyage",
+  "short_name": "HeyHans",
+  "description": "Planifiez vos itinéraires, partagez vos moments en direct avec vos proches, gérez votre budget à plusieurs et gardez tous vos billets à portée de main. Sans prise de tête.",
   "lang": "fr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#0b1210",
-  "theme_color": "#0b1210",
+  "background_color": "#f7f8fc",
+  "theme_color": "#6366f1",
   "icons": [
     {
-      "src": "/icons/dublin-192.png",
+      "src": "/icons/heyhans-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/dublin-512.png",
+      "src": "/icons/heyhans-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

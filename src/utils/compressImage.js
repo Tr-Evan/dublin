@@ -1,13 +1,9 @@
+import getErrorMessage from "./getErrorMessage";
+import getSupportedImageMimeType from "./imageMimeType";
 import imageCompression from "browser-image-compression";
 
 const maxInputSize = 25 * 1024 * 1024;
 const maxOutputSize = 300_000;
-const mimeTypeByExtension = {
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-};
 const compressionOptions = {
   maxSizeMB: 0.3,
   maxWidthOrHeight: 1920,
@@ -16,10 +12,7 @@ const compressionOptions = {
 };
 
 export default async function compressImage(file) {
-  const extension = file.name?.split(".").pop()?.toLowerCase();
-  const normalizedType = ["image/jpeg", "image/png", "image/webp"].includes(file.type)
-    ? file.type
-    : (!file.type || file.type === "application/octet-stream") ? mimeTypeByExtension[extension] : null;
+  const normalizedType = getSupportedImageMimeType(file);
   if (!normalizedType) {
     throw new Error(`« ${file.name} » doit être au format JPEG, PNG ou WebP.`);
   }
@@ -55,6 +48,6 @@ export default async function compressImage(file) {
     );
     return result;
   } catch (compressionError) {
-    throw new Error(`Compression de « ${file.name} » impossible : ${compressionError.message}`);
+    throw new Error(`Compression de « ${file.name} » impossible : ${getErrorMessage(compressionError)}`);
   }
 }
