@@ -2,6 +2,7 @@
 @import "./styles/base.css";
 @import "./styles/components.css";
 @import "./styles/carnet.css";
+@import "./styles/scrapbook.css";
 
 @tailwind base;
 @tailwind components;

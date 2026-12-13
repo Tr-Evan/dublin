@@ -9,6 +9,7 @@ import Header from "./components/layout/Header";
 import CommandPalette from "./components/layout/CommandPalette";
 import Dock from "./components/layout/Dock";
 import TripJournalTransition, { TripJournalProvider } from "./components/trips/TripJournalTransition";
+import TripJournalStow, { TripJournalMemory } from "./components/trips/TripJournalStow";
 import { OfflineSyncProvider } from "./hooks/useOfflineSync";
 import { TripContextProvider } from "./contexts/TripContext";
 import Skeleton, { LoadingState } from "./components/ui/Skeleton";
@@ -137,9 +138,12 @@ function TripRoutes() {
   );
 }
 
-/** L'entrée dans un voyage depuis le hub est jouée par `TripJournalTransition` (portail global), pas ici. */
+/**
+ * L'entrée dans un voyage depuis le hub est jouée par `TripJournalTransition` et la sortie vers le hub
+ * par `TripJournalStow` (portails globaux), pas ici ; `TripJournalMemory` retient le voyage affiché.
+ */
 function TripRouteLayout() {
-  return <TripContextProvider><TripRoutes /></TripContextProvider>;
+  return <TripContextProvider><TripJournalMemory /><TripRoutes /></TripContextProvider>;
 }
 
 function AppContent() {
@@ -157,5 +161,5 @@ function AppContent() {
 }
 
 export default function App() {
-  return <BrowserRouter><AdminAuthProvider><OfflineSyncProvider><LocationSharingProvider><ToastProvider><TripJournalProvider><AppContent /><TripJournalTransition /></TripJournalProvider></ToastProvider></LocationSharingProvider></OfflineSyncProvider></AdminAuthProvider></BrowserRouter>;
+  return <BrowserRouter><AdminAuthProvider><OfflineSyncProvider><LocationSharingProvider><ToastProvider><TripJournalProvider><AppContent /><TripJournalTransition /><TripJournalStow /></TripJournalProvider></ToastProvider></LocationSharingProvider></OfflineSyncProvider></AdminAuthProvider></BrowserRouter>;
 }
