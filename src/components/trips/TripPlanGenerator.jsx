@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, CheckCircle2, RefreshCw, Sparkles, TriangleAlert, X } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useTrip } from "../../contexts/TripContext";
@@ -7,6 +6,7 @@ import useTripPlanGeneration from "../../hooks/useTripPlanGeneration";
 import { canContribute } from "../../utils/roles";
 import Button from "../ui/Button";
 import cn from "../ui/cn";
+import ConciergeProgress from "./ConciergeProgress";
 
 function anchorLabel(trip) {
   return trip?.hasAccommodation && (trip.accommodationName || trip.accommodationAddress) ? "l'hébergement" : "la destination";
@@ -64,7 +64,6 @@ function summary(result) {
 export default function TripPlanStatus({ hasSuggestions = false, className = "" }) {
   const { trip, tripId, role, refresh } = useTrip();
   const { job, running, start, dismiss } = useTripPlanGeneration(tripId);
-  const reduceMotion = useReducedMotion();
   const { pathname } = useLocation();
   const handledJob = useRef(null);
 
@@ -84,17 +83,7 @@ export default function TripPlanStatus({ hasSuggestions = false, className = "" 
   const onExplore = pathname.startsWith(explorePath);
 
   if (running) {
-    return (
-      <div role="status" aria-live="polite" className={cn("overflow-hidden rounded-2xl border border-primary-border bg-primary-soft p-4", className)}>
-        <p className="flex items-center gap-2 text-sm font-semibold text-fg"><Sparkles size={16} aria-hidden="true" className="shrink-0 text-primary" />{job.options?.force ? "Hans renouvelle les suggestions" : "Hans repère de belles adresses"} autour de {anchorLabel(trip)}…</p>
-        <p className="mt-1 text-xs leading-5 text-muted">Adresses, photos, prix indicatifs et temps de trajet · en général 20 à 60 secondes. Vous pouvez continuer à naviguer.</p>
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
-          {reduceMotion
-            ? <span className="block h-full w-1/3 animate-pulse rounded-full bg-primary" />
-            : <motion.span className="block h-full w-1/3 rounded-full bg-primary" initial={{ x: "-100%" }} animate={{ x: "300%" }} transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }} />}
-        </div>
-      </div>
-    );
+    return <ConciergeProgress startedAt={job.startedAt} anchor={anchorLabel(trip)} renewing={Boolean(job.options?.force)} className={className} />;
   }
 
   const failed = job.status === "error";
@@ -103,10 +92,14 @@ export default function TripPlanStatus({ hasSuggestions = false, className = "" 
   const warnings = job.result?.warnings ?? [];
   const hint = failed ? errorHint(job) : null;
   const canRegenerate = canContribute(role) && (hasSuggestions || job.result?.inserted > 0);
+  const ready = !failed && job.result?.inserted > 0;
+  // La révélation ne se rejoue pas quand on revient sur l'onglet plus tard.
+  const justFinished = ready && Date.now() - job.finishedAt < 4000;
   return (
-    <div role={failed || empty ? "alert" : "status"} className={cn("flex items-start gap-3 rounded-2xl border p-4 text-sm leading-6", failed ? "border-transparent bg-[var(--color-danger-soft)] text-rose-200" : empty ? "border-transparent bg-[var(--color-warning-soft)] text-[color:var(--color-warning-text)]" : "border-line bg-surface text-slate-300", className)}>
-      {failed || empty ? <TriangleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0" /> : <CheckCircle2 size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />}
+    <div role={failed || empty ? "alert" : "status"} className={cn("flex items-start gap-3 rounded-2xl border p-4 text-sm leading-6", justFinished && "concierge-ready", failed ?"border-transparent bg-[var(--color-danger-soft)] text-rose-200" : empty ? "border-transparent bg-[var(--color-warning-soft)] text-[color:var(--color-warning-text)]" : "border-line bg-surface text-slate-300", className)}>
+      {failed || empty ? <TriangleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0" /> : <CheckCircle2 size={18} aria-hidden="true" className={cn("mt-0.5 shrink-0 text-primary", justFinished && "concierge-stamp")} />}
       <div className="min-w-0 flex-1">
+        {ready && <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Concierge prêt</p>}
         <p className="font-semibold text-fg">{failed ? "La recherche de suggestions n'a pas abouti." : summary(job.result)}</p>
         {empty && !warnings.length && <p className="mt-0.5 text-xs">Rien trouvé cette fois : vérifiez la destination et l'adresse de l'hébergement, puis réessayez.</p>}
         {failed && !SETUP_ERRORS.includes(job.errorCode) && <p className="mt-0.5 break-words">{job.error}</p>}

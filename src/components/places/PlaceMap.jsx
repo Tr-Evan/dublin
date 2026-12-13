@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, useMapEvents } from "react-leaflet";
-import { ImageOff, LocateFixed, Navigation, X } from "lucide-react";
+import { ImageOff, LocateFixed, Maximize2, Minimize2, Navigation, X } from "lucide-react";
 import { fetchRoute, formatRoute, getCachedRoute, getRouteKey, getRouteProfile } from "../../services/routingService";
 import { distanceInMeters } from "../../utils/distance";
 import { getKindLabel, PLACE_KINDS } from "../../utils/placeCategories";
@@ -167,9 +167,17 @@ function SelectedPreview({ place, travel, routeLabel, price, mapsUrl, onOpen, on
  * `hoveredId` / `selectedId` tracent l'itinéraire et ouvrent la bulle, `focusId` (choix fait dans la liste) déplace la carte,
  * `onHover` / `onSelect` remontent les interactions.
  */
-export default function PlaceMap({ places, coordinates, proximity, hotel, hotelName, hotelAddress, center, themeMode = "light", travelMode = "auto", mobilityMode, emptyMessage = "", hoveredId = null, selectedId = null, focusId = null, onHover, onSelect, onOpen, className = "" }) {
+export default function PlaceMap({ places, coordinates, proximity, hotel, hotelName, hotelAddress, center, themeMode = "light", travelMode = "auto", mobilityMode, emptyMessage = "", hoveredId = null, selectedId = null, focusId = null, onHover, onSelect, onOpen, expanded = false, onToggleExpand, className = "" }) {
   const [map, setMap] = useState(null);
   const dark = themeMode === "dark";
+
+  // Plein écran, rotation ou changement de colonne : Leaflet doit remesurer son conteneur.
+  useEffect(() => {
+    if (!map) return undefined;
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
 
   const located = useMemo(() => places
     .filter((place) => coordinates.has(place.id))
@@ -203,6 +211,8 @@ export default function PlaceMap({ places, coordinates, proximity, hotel, hotelN
 
   // Survol ou clic dans la liste : la carte glisse vers le lieu, hébergement compris pour voir tout le trajet.
   const focusSelected = Boolean(focusId) && focusId === selectedId;
+  // Le vrai tracé peut déborder du cadre hôtel–lieu : recadrage dès qu'il est calculé.
+  const focusPath = (focusId && (focusId === hoveredId ? hoveredRoute.route?.path : focusId === selectedId ? selectedRoute.route?.path : null)) || null;
   useEffect(() => {
     const focused = located.find(({ place }) => place.id === focusId);
     if (!map || !focused) return undefined;
@@ -210,12 +220,13 @@ export default function PlaceMap({ places, coordinates, proximity, hotel, hotelN
       const target = [focused.point.lat, focused.point.lng];
       const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const bounds = L.latLngBounds(hotel ? [[hotel.lat, hotel.lng], target] : [target]);
+      focusPath?.forEach((step) => bounds.extend(step));
       const options = { paddingTopLeft: [50, 130], paddingBottomRight: [50, focusSelected ? 180 : 50], maxZoom: 16 };
       if (animate) map.flyToBounds(bounds, { ...options, duration: 0.8 });
       else map.fitBounds(bounds, { ...options, animate: false });
     }, FOCUS_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [map, focusId, focusSelected]);
+  }, [map, focusId, focusSelected, Boolean(focusPath)]);
 
   const kindsShown = PLACE_KINDS.filter(({ value }) => located.some(({ place }) => place.kind === value));
 
@@ -264,9 +275,16 @@ export default function PlaceMap({ places, coordinates, proximity, hotel, hotelN
             {kindsShown.map(({ value, label }) => <li key={value} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: KIND_COLORS[value] }} />{label}</li>)}
           </ul>
         ) : <span />}
-        <Button type="button" size="sm" variant="secondary" icon={LocateFixed} iconPosition="start" onClick={recenter} className="pointer-events-auto shrink-0 shadow-soft-sm" aria-label={hotel ? "Recentrer la carte sur l'hébergement" : "Recentrer la carte sur les adresses"}>
-          {hotel ? "Hôtel" : "Recentrer"}
-        </Button>
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <Button type="button" size="sm" variant="secondary" icon={LocateFixed} iconPosition="start" onClick={recenter} className="pointer-events-auto shadow-soft-sm" aria-label={hotel ? "Recentrer la carte sur l'hébergement" : "Recentrer la carte sur les adresses"}>
+            {hotel ? "Hôtel" : "Recentrer"}
+          </Button>
+          {onToggleExpand && (
+            <Button type="button" size="sm" variant="secondary" icon={expanded ? Minimize2 : Maximize2} iconPosition="start" onClick={onToggleExpand} aria-pressed={expanded} className={`pointer-events-auto shadow-soft-sm ${expanded ? "" : "lg:hidden"}`}>
+              {expanded ? "Réduire" : "Plein écran"}
+            </Button>
+          )}
+        </div>
       </div>
 
       {!located.length && emptyMessage && (

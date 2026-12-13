@@ -85,6 +85,16 @@ export function subscribeTripPlanJobs(listener) {
   return () => listeners.delete(listener);
 }
 
+/** Adresses présentes avant la génération, pour reconnaître ensuite les nouvelles ; `null` si illisible. */
+async function readPlaceIds(tripId) {
+  try {
+    const { data, error } = await supabase.from("places").select("id").eq("trip_id", tripId);
+    return error ? null : new Set(data.map((row) => row.id));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Lance (ou rejoint) la génération du voyage ; la promesse ne rejette jamais.
  * `refreshVisuals` remplace les visuels existants (ex. destination modifiée) ;
@@ -94,9 +104,9 @@ export function startTripPlanGeneration(tripId, options = {}) {
   const current = jobs.get(tripId);
   if (current?.status === "running") return current.promise;
 
-  const promise = generateTripPlan(tripId, options).then(
+  const promise = readPlaceIds(tripId).then((previousIds) => generateTripPlan(tripId, options).then(
     (result) => {
-      const job = { status: "done", result, options, finishedAt: Date.now() };
+      const job = { status: "done", result, options, previousIds, finishedAt: Date.now() };
       setJob(tripId, job);
       return job;
     },
@@ -112,7 +122,7 @@ export function startTripPlanGeneration(tripId, options = {}) {
       setJob(tripId, job);
       return job;
     },
-  );
+  ));
   setJob(tripId, { status: "running", startedAt: Date.now(), options, promise });
   return promise;
 }

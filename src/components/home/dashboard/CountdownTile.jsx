@@ -1,34 +1,74 @@
+import { Fragment } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { BookHeart, Clock3, Hourglass, PartyPopper } from "lucide-react";
 import { Link } from "react-router-dom";
 import useNow from "../../../hooks/useNow";
 import { daysBetween, formatTripDate, getTripCountdown, getTripStatus, todayISO } from "../../../utils/tripStatus";
 import Card from "../../ui/Card";
+import cn from "../../ui/cn";
 
-/** Chaque chiffre occupe une case fixe : aucun saut à la seconde, quelle que soit la police. */
-function Digits({ value }) {
-  return String(value).padStart(2, "0").split("").map((digit, index) => (
-    <span key={index} className="inline-block w-[0.64em] text-center">{digit}</span>
-  ));
+// Repère de la progression quand la date de création du voyage est inconnue.
+const DEFAULT_WAIT_MS = 90 * 86_400_000;
+
+/** Case de largeur fixe : le chiffre sortant glisse vers le haut, sans aucun saut latéral. */
+function Digit({ value, animate }) {
+  return (
+    <span className="relative inline-block h-[1.1em] w-[0.64em] overflow-hidden text-center">
+      <AnimatePresence initial={false}>
+        <motion.span
+          key={value}
+          className="absolute inset-0"
+          initial={animate ? { y: "100%", opacity: 0 } : false}
+          animate={{ y: "0%", opacity: 1 }}
+          exit={animate ? { y: "-100%", opacity: 0 } : { opacity: 0, transition: { duration: 0 } }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {value}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
 }
 
 function Countdown({ trip, now }) {
-  const remaining = Math.max(0, new Date(`${trip.start_date}T00:00:00`).getTime() - now);
+  const animate = !useReducedMotion();
+  const departure = new Date(`${trip.start_date}T00:00:00`).getTime();
+  const remaining = Math.max(0, departure - now);
   const parts = [
     ["Jours", Math.floor(remaining / 86_400_000)],
     ["Heures", Math.floor(remaining / 3_600_000) % 24],
     ["Minutes", Math.floor(remaining / 60_000) % 60],
     ["Secondes", Math.floor(remaining / 1000) % 60],
   ];
+  const created = Date.parse(trip.created_at);
+  const origin = created < departure ? created : departure - DEFAULT_WAIT_MS;
+  const progress = Math.round(Math.min(1, Math.max(0, (now - origin) / (departure - origin))) * 100);
+
   return (
-    <div role="timer" aria-label={`Départ dans ${parts[0][1]} jours, ${parts[1][1]} heures et ${parts[2][1]} minutes`} className="flex flex-1 flex-col">
-      <div aria-hidden="true" className="grid flex-1 auto-rows-fr grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-2">
-        {parts.map(([label, value]) => (
-          <div key={label} className="flex min-h-24 min-w-0 flex-col items-center justify-center rounded-2xl border border-line bg-elevated/70 px-2 py-4">
-            <span className="block text-4xl font-semibold leading-none tabular-nums text-fg lg:text-5xl"><Digits value={value} /></span>
-            <span className="mt-3 block text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">{label}</span>
-          </div>
-        ))}
+    <div className="[container-type:inline-size]">
+      <div role="timer" aria-label={`Départ dans ${parts[0][1]} jours, ${parts[1][1]} heures et ${parts[2][1]} minutes`}>
+        <div aria-hidden="true" className="flex items-start rounded-3xl border border-line bg-elevated/70 px-2 py-4 sm:px-4">
+          {parts.map(([label, value], index) => (
+            <Fragment key={label}>
+              {index > 0 && <span className="shrink-0 font-light leading-[1.1] text-muted/50 [font-size:clamp(1.5rem,8cqw,3.25rem)]">:</span>}
+              <div className="flex min-w-0 flex-1 flex-col items-center">
+                <span className={cn("flex font-display font-semibold leading-[1.1] tabular-nums [font-size:clamp(1.75rem,10cqw,4rem)]", index === 3 ? "text-primary" : "text-fg")}>
+                  {/* Clé depuis la droite : l'unité reste la même case quand les jours perdent un chiffre. */}
+                  {String(value).padStart(2, "0").split("").map((digit, position, digits) => <Digit key={digits.length - position} value={digit} animate={animate} />)}
+                </span>
+                <span className="mt-1.5 text-[9px] font-semibold uppercase tracking-[0.06em] text-muted sm:text-[10px] sm:tracking-[0.14em]">{label}</span>
+              </div>
+            </Fragment>
+          ))}
+        </div>
       </div>
+      <div role="progressbar" aria-label="Attente écoulée avant le départ" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-4 h-1.5 overflow-hidden rounded-full bg-line">
+        <div className="h-full rounded-full bg-primary transition-[width] duration-1000" style={{ width: `${progress}%` }} />
+      </div>
+      <p className="mt-2 flex justify-between gap-2 text-[11px] text-muted">
+        <span>{progress} % de l'attente écoulée</span>
+        <span>Décollage</span>
+      </p>
     </div>
   );
 }
@@ -50,7 +90,7 @@ function Ongoing({ trip, today, now, timeZone }) {
   const day = daysBetween(trip.start_date, today) + 1;
   const local = formatLocalTime(now, timeZone);
   return (
-    <div className="space-y-5">
+    <div className="grid gap-5 md:grid-cols-2 md:items-center">
       <div>
         <p className="font-display text-4xl font-semibold tracking-tight text-fg sm:text-5xl">Jour {day} <span className="text-muted">sur {total}</span></p>
         <p className="mt-2 text-sm font-semibold text-primary">Bon voyage !</p>
@@ -103,7 +143,7 @@ const headings = {
   past: { icon: BookHeart, eyebrow: "Voyage terminé", title: "Souvenir du séjour" },
 };
 
-/** Seul composant de l'accueil qui se redessine chaque seconde. */
+/** Seul composant de l'accueil qui se redessine chaque seconde. Bandeau pleine largeur sur grand écran. */
 export default function CountdownTile({ trip, timeZone, memoryCount, visitedCount }) {
   const now = useNow(1000);
   const today = todayISO(new Date(now));
@@ -111,20 +151,20 @@ export default function CountdownTile({ trip, timeZone, memoryCount, visitedCoun
   const { icon: Icon, eyebrow, title } = headings[status];
 
   return (
-    <Card variant="hero" as="section" aria-label={title} className="flex h-full min-w-0 flex-col gap-6">
+    <Card variant="hero" as="section" aria-label={title} className="flex h-full min-w-0 flex-col justify-center gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:items-center lg:gap-8">
       <div className="flex items-center gap-3">
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary"><Icon size={19} /></span>
-        <div>
+        <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{eyebrow}</p>
           <h2 className="text-lg font-semibold text-fg">{title}</h2>
+          {status === "upcoming" && <p className="text-sm text-muted">Départ le <span className="font-semibold text-fg">{formatTripDate(trip.start_date, { weekday: "long", day: "numeric", month: "long" })}</span></p>}
         </div>
       </div>
-      <div className="flex flex-1 flex-col justify-center">
+      <div className="min-w-0">
         {status === "upcoming" && <Countdown trip={trip} now={now} />}
         {status === "current" && <Ongoing trip={trip} today={today} now={now} timeZone={timeZone} />}
         {status === "past" && <Finished trip={trip} today={today} memoryCount={memoryCount} visitedCount={visitedCount} />}
       </div>
-      {status === "upcoming" && <p className="text-center text-sm text-muted">Départ le <span className="font-semibold text-fg">{formatTripDate(trip.start_date, { weekday: "long", day: "numeric", month: "long" })}</span></p>}
     </Card>
   );
 }

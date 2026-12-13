@@ -45,8 +45,18 @@ export default function Home() {
     .map((id) => WIDGETS.find((widget) => widget.id === id))
     .filter((widget) => widget.visible(role));
   const shown = available.filter((widget) => !layout.hidden.includes(widget.id));
-  const mediumSpans = fillRows(shown, "md", 2);
-  const large = layoutLargeGrid(shown);
+  // Le compte à rebours est un bandeau pleine largeur : les blocs avant et après lui sont
+  // répartis séparément pour qu'aucune case ne reste vide, quel que soit l'ordre choisi.
+  const countdownIndex = shown.findIndex((widget) => widget.id === "countdown");
+  const segments = countdownIndex < 0 ? [shown] : [shown.slice(0, countdownIndex), shown.slice(countdownIndex + 1)];
+  const mediumSpans = { countdown: 2 };
+  const large = { spans: { countdown: 6 }, tall: new Set() };
+  for (const segment of segments.filter((list) => list.length)) {
+    Object.assign(mediumSpans, fillRows(segment, "md", 2));
+    const layoutSegment = layoutLargeGrid(segment);
+    Object.assign(large.spans, layoutSegment.spans);
+    layoutSegment.tall.forEach((id) => large.tall.add(id));
+  }
   const hasHotel = trip.hasAccommodation && Boolean(trip.accommodationName || trip.accommodationAddress);
   // Sans hébergement, seul l'organisateur peut en ajouter un : les autres ont le Hero en pleine largeur.
   const showHotel = hasHotel || role === "admin";

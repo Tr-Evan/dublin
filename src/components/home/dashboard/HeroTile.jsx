@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
 import { CalendarDays, MapPin, UserPlus, Users } from "lucide-react";
 import { Link } from "react-router-dom";
 import { daysBetween, formatTripDate, TRIP_STATUS } from "../../../utils/tripStatus";
 import Badge from "../../ui/Badge";
 import Button from "../../ui/Button";
 
-/** Carte d'identité du voyage, toujours en tête de l'accueil. */
+/**
+ * Carte d'identité du voyage, toujours en tête de l'accueil. Ouverte depuis le hub, elle est déjà
+ * montée sous l'ouverture du carnet (`TripJournalTransition`), qui se fond dessus en sortant.
+ */
 export default function HeroTile({ trip, role, status }) {
   const organiser = role === "admin";
   const duration = daysBetween(trip.start_date, trip.end_date) + 1;
@@ -18,7 +20,7 @@ export default function HeroTile({ trip, role, status }) {
   const showImage = Boolean(heroImage) && !imageFailed;
 
   return (
-    <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45 }} className="hero-panel relative flex h-full flex-col justify-end overflow-hidden rounded-[2rem] p-6 sm:p-10">
+    <section className="hero-panel relative flex h-full flex-col justify-end overflow-hidden rounded-[2rem] p-6 sm:p-10">
       {showImage && (
         <div aria-hidden="true" className="absolute inset-0">
           <img src={heroImage} alt="" onError={() => setImageFailed(true)} className="h-full w-full object-cover" />
@@ -44,6 +46,6 @@ export default function HeroTile({ trip, role, status }) {
         {organiser && <Button as={Link} to={`${base}/share`} icon={UserPlus} iconPosition="start" className="w-full sm:w-auto">Inviter &amp; partager</Button>}
       </div>
       {showImage && trip.hero_image_attribution && <p className="relative mt-6 text-right text-[10px] leading-4 text-muted">{trip.hero_image_attribution}</p>}
-    </motion.section>
+    </section>
   );
 }

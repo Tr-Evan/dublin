@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, BedDouble, CalendarDays, Compass, List, Map as MapIcon, MapPin, Plus, Search, Settings2, X } from "lucide-react";
+import { ArrowUpRight, BedDouble, CalendarDays, Compass, List, Map as MapIcon, MapPin, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useTrip } from "../contexts/TripContext";
 import PlaceControls from "../components/places/PlaceControls";
@@ -22,6 +22,7 @@ import usePlaceDistances from "../hooks/usePlaceDistances";
 import usePlaces from "../hooks/usePlaces";
 import useSchedule from "../hooks/useSchedule";
 import useTripPlanGeneration from "../hooks/useTripPlanGeneration";
+import useFreshPlaces from "../hooks/useFreshPlaces";
 import { getKindLabel, normalizeText, PLACE_KINDS } from "../utils/placeCategories";
 import { TRAVEL_MODE_OPTIONS } from "../utils/placeTravel";
 import { canContribute } from "../utils/roles";
@@ -75,6 +76,10 @@ export default function Explore() {
   const [selectedId, setSelectedId] = useState(null);
   // Lieu désigné depuis la liste : la carte s'y déplace (pas au survol d'un marqueur, qui fuirait sous la souris).
   const [focusId, setFocusId] = useState(null);
+  // Carte en plein écran (mobile et tablette) et filtres avancés de la vue Carte.
+  const [mapExpanded, setMapExpanded] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const listRef = useRef(null);
   // null : tiroir fermé · { place: null } : ajout · { place } : modification.
   const [editor, setEditor] = useState(null);
 
@@ -88,6 +93,7 @@ export default function Explore() {
   }, [job, visits.refresh, food.refresh, pubs.refresh]);
 
   const places = useMemo(() => [...visits.places, ...food.places, ...pubs.places], [visits.places, food.places, pubs.places]);
+  const freshIds = useFreshPlaces(job, places);
   const loading = visits.loading || food.loading || pubs.loading;
   const loadError = visits.error || food.error || pubs.error;
   const { coordinates, proximity, hotel, near, locating } = usePlaceDistances(places, { locate: view === "map" });
@@ -124,19 +130,53 @@ export default function Explore() {
     return byName;
   });
 
+  // Cascade dans l'ordre affiché ; au-delà de la huitième fiche, elles entrent ensemble.
+  const freshOrder = new Map(results.filter((place) => freshIds.has(place.id)).map((place, index) => [place.id, index]));
+  function freshProps(id, className) {
+    if (!freshOrder.has(id)) return { className };
+    return { className: cn(className, "fresh-place"), style: { "--fresh-delay": `${Math.min(freshOrder.get(id), 8) * 70}ms` } };
+  }
+
   const filtered = Boolean(search || activeCategory || kind !== "all" || status !== "all" || onlyNearby || onlyBookable);
   const detail = places.find((place) => place.id === detailId) ?? null;
   const unlocated = view === "map" ? results.filter((place) => !coordinates.has(place.id)) : [];
-  const mapCenter = hotel ?? near ?? results.map((place) => coordinates.get(place.id)).find(Boolean) ?? null;
+  // Toutes les adresses, et non les seuls résultats : une recherche vide ne doit pas faire disparaître la carte.
+  const mapCenter = hotel ?? near ?? places.map((place) => coordinates.get(place.id)).find(Boolean) ?? null;
+  const split = view === "map" && Boolean(mapCenter);
+  const expanded = split && mapExpanded;
+  const advancedCount = [status !== "all", onlyNearby, onlyBookable].filter(Boolean).length;
   const isOrganizer = role === "admin";
 
-  // Clic sur un marqueur : la fiche correspondante défile dans la liste (vue côte à côte uniquement).
+  // Fait défiler la seule liste (verticale sur grand écran, carrousel sinon), jamais la page.
+  const revealCard = useCallback((id) => {
+    const list = listRef.current;
+    const card = document.getElementById(placeRowId(id));
+    if (!list || !card) return;
+    const box = list.getBoundingClientRect();
+    const target = card.getBoundingClientRect();
+    list.scrollBy({ left: target.left - box.left - (box.width - target.width) / 2, top: target.top - box.top - 8, behavior: "smooth" });
+  }, []);
+  // Clic sur un marqueur : la fiche correspondante défile et se met en surbrillance.
   const selectFromMap = useCallback((id) => {
     setFocusId(null);
     setSelectedId(id);
-    if (!id || !window.matchMedia("(min-width: 1024px)").matches) return;
-    document.getElementById(placeRowId(id))?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, []);
+    if (id) revealCard(id);
+  }, [revealCard]);
+  // Au retour du plein écran, la fiche choisie sur la carte est ramenée dans le carrousel.
+  useEffect(() => {
+    if (!mapExpanded && selectedId) revealCard(selectedId);
+  }, [mapExpanded]);
+  useEffect(() => {
+    if (!expanded) return undefined;
+    const onKey = (event) => { if (event.key === "Escape") setMapExpanded(false); };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [expanded]);
   // Choix dans la liste : sur mobile, la carte (au-dessus de la liste) revient à l'écran.
   const selectFromList = useCallback((id) => {
     setFocusId(id);
@@ -169,31 +209,25 @@ export default function Explore() {
     setOnlyBookable(false);
   }
 
-  return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <PageHeader
-        eyebrow={trip.title}
-        icon={Compass}
-        title={`Explorer ${trip.destination}`}
-        description="Visites, tables et sorties repérées par le groupe, avec leur place au programme."
-        actions={<>
-          {canWrite && addButton}
-          {canWrite && <GeneratePlacesButton hasSuggestions={hasSuggestions} />}
-          <Button href="#programme" variant="secondary" icon={CalendarDays} iconPosition="start">Programme</Button>
-        </>}
-      >
-        {hotel && <p className="mt-5 flex items-center gap-2 text-xs text-muted"><BedDouble size={15} aria-hidden="true" className="shrink-0 text-primary" />Trajets et distances depuis {trip.accommodationName || trip.accommodationAddress || "votre hébergement"}{locating ? " · calcul en cours…" : "."}</p>}
-      </PageHeader>
-
-      <TripPlanStatus hasSuggestions={hasSuggestions} />
-
-      <Card as="section" aria-label="Recherche et filtres" className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <div className="relative flex-1">
+  function filterPanel(compact) {
+    const iconButton = "grid h-11 w-11 shrink-0 place-items-center rounded-2xl border transition";
+    return (
+      <Card as="section" aria-label="Recherche et filtres" className={compact ? "order-2 shrink-0 space-y-3 lg:order-1 !p-3" : "space-y-4"}>
+        <div className={cn("flex gap-2", !compact && "flex-col gap-3 sm:flex-row")}>
+          <div className="relative min-w-0 flex-1">
             <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
             <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Rechercher une adresse" placeholder="Nom, catégorie, quartier…" className="min-h-11 w-full rounded-2xl border border-line bg-ink pl-10 pr-3 text-base text-fg outline-none transition placeholder:text-muted/70 focus:border-primary focus:ring-4 focus:ring-primary/15 sm:text-sm" />
           </div>
-          <Tabs label="Mode d'affichage" className="sm:w-52" value={view} onChange={setView} items={[{ value: "list", label: "Liste", icon: List }, { value: "map", label: "Carte", icon: MapIcon }]} />
+          {compact ? (
+            <>
+              <button type="button" onClick={() => setShowFilters((value) => !value)} aria-expanded={showFilters} aria-label={`Filtres avancés${advancedCount ? ` (${advancedCount} actif${advancedCount > 1 ? "s" : ""})` : ""}`} title="Filtres avancés" className={cn(iconButton, showFilters || advancedCount ? "border-primary bg-primary-soft text-primary" : "border-line bg-elevated text-muted hover:text-fg")}>
+                <SlidersHorizontal size={17} aria-hidden="true" />
+              </button>
+              <button type="button" onClick={() => setView("list")} aria-label="Afficher en liste" title="Afficher en liste" className={cn(iconButton, "border-line bg-elevated text-muted hover:text-fg")}>
+                <List size={17} aria-hidden="true" />
+              </button>
+            </>
+          ) : <Tabs label="Mode d'affichage" className="sm:w-52" value={view} onChange={setView} items={[{ value: "list", label: "Liste", icon: List }, { value: "map", label: "Carte", icon: MapIcon }]} />}
         </div>
 
         <Tabs label="Rubrique" value={kind} onChange={(value) => { setKind(value); setCategory(""); }} items={[{ value: "all", label: "Tout" }, ...PLACE_KINDS]} />
@@ -205,23 +239,47 @@ export default function Explore() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-          <select aria-label="Filtrer par statut" value={status} onChange={(event) => setStatus(event.target.value)} className="min-h-9 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
-            {statusFilters.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-          </select>
-          <select aria-label="Trier" value={activeSort} onChange={(event) => setSort(event.target.value)} className="min-h-9 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
-            <option value="name">Tri : nom</option>
-            {proximity.size > 0 && <option value="distance">Tri : proximité</option>}
-            <option value="date">Tri : date prévue</option>
-          </select>
-          <select aria-label="Mode de trajet depuis l'hébergement" value={travelMode} onChange={(event) => setTravelMode(event.target.value)} className="min-h-9 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
-            {TRAVEL_MODE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>Trajets : {label}</option>)}
-          </select>
-          {hasNearby && <Chip active={onlyNearby} onClick={() => setOnlyNearby((value) => !value)}><BedDouble size={14} aria-hidden="true" />À moins d'1 km</Chip>}
-          {hasBookable && <Chip active={onlyBookable} onClick={() => setOnlyBookable((value) => !value)}>Réservation en ligne</Chip>}
-          {filtered && <Button type="button" size="sm" variant="ghost" icon={X} iconPosition="start" className="ml-auto" onClick={resetFilters}>Effacer les filtres</Button>}
-        </div>
+        {(!compact || showFilters) ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            <select aria-label="Filtrer par statut" value={status} onChange={(event) => setStatus(event.target.value)} className="min-h-9 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
+              {statusFilters.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <select aria-label="Trier" value={activeSort} onChange={(event) => setSort(event.target.value)} className="min-h-9 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
+              <option value="name">Tri : nom</option>
+              {proximity.size > 0 && <option value="distance">Tri : proximité</option>}
+              <option value="date">Tri : date prévue</option>
+            </select>
+            <select aria-label="Mode de trajet depuis l'hébergement" value={travelMode} onChange={(event) => setTravelMode(event.target.value)} className="min-h-9 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
+              {TRAVEL_MODE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>Trajets : {label}</option>)}
+            </select>
+            {hasNearby && <Chip active={onlyNearby} onClick={() => setOnlyNearby((value) => !value)}><BedDouble size={14} aria-hidden="true" />À moins d'1 km</Chip>}
+            {hasBookable && <Chip active={onlyBookable} onClick={() => setOnlyBookable((value) => !value)}>Réservation en ligne</Chip>}
+            {filtered && <Button type="button" size="sm" variant="ghost" icon={X} iconPosition="start" className="ml-auto" onClick={resetFilters}>Effacer les filtres</Button>}
+          </div>
+        ) : filtered && <Button type="button" size="sm" variant="ghost" icon={X} iconPosition="start" onClick={resetFilters}>Effacer les filtres</Button>}
       </Card>
+    );
+  }
+
+  return (
+    <div className={cn("mx-auto", split ? "space-y-5" : "max-w-5xl space-y-8")}>
+      <PageHeader
+        eyebrow={trip.title}
+        icon={Compass}
+        title={`Explorer ${trip.destination}`}
+        description={split ? undefined : "Visites, tables et sorties repérées par le groupe, avec leur place au programme."}
+        actions={<>
+          {canWrite && addButton}
+          {canWrite && <GeneratePlacesButton hasSuggestions={hasSuggestions} />}
+          <Button href="#programme" variant="secondary" icon={CalendarDays} iconPosition="start">Programme</Button>
+        </>}
+      >
+        {hotel && <p className="mt-5 flex items-center gap-2 text-xs text-muted"><BedDouble size={15} aria-hidden="true" className="shrink-0 text-primary" />Trajets et distances depuis {trip.accommodationName || trip.accommodationAddress || "votre hébergement"}{locating ? " · calcul en cours…" : "."}</p>}
+      </PageHeader>
+
+      <TripPlanStatus hasSuggestions={hasSuggestions} />
+
+      {!split && filterPanel(false)}
 
       {(loadError || actions.error) && <Alert tone="error">{actions.error || loadError}</Alert>}
 
@@ -238,7 +296,7 @@ export default function Explore() {
         ) : view === "list" ? (
           !results.length ? emptyResults : (
             <div className="divide-y divide-line">
-              {results.map((place) => <PlaceRow key={place.id} place={place} activity={scheduleByPlace.get(place.id)} proximity={proximity.get(place.id)} hotel={hotel} point={coordinates.get(place.id)} travelMode={travelMode} onOpen={() => setDetailId(place.id)} />)}
+              {results.map((place) => <div key={place.id} {...freshProps(place.id)}><PlaceRow place={place} activity={scheduleByPlace.get(place.id)} proximity={proximity.get(place.id)} hotel={hotel} point={coordinates.get(place.id)} travelMode={travelMode} onOpen={() => setDetailId(place.id)} /></div>)}
             </div>
           )
         ) : mapCenter ? (
@@ -252,11 +310,14 @@ export default function Explore() {
                   : <p className="mt-1 text-xs opacity-80">Seul l'organisateur du voyage peut la modifier.</p>}
               </Alert>
             )}
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:items-start">
-              <Card id="explore-map" padding="none" className="scroll-mt-24 overflow-hidden lg:sticky lg:top-24 lg:order-2">
-                <Suspense fallback={<Skeleton className="h-[24rem] rounded-none sm:h-[28rem] lg:h-[min(calc(100dvh-8rem),44rem)]" />}>
+            {/* Sur grand écran, la vue déborde du conteneur pour occuper presque toute la fenêtre. */}
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:mx-[calc(50%-min(48vw,55rem))] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.75fr)] lg:items-start">
+              <Card id="explore-map" padding="none" className={cn("overflow-hidden", expanded ? "!fixed inset-0 z-[70] !rounded-none pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]" : "isolate z-0 scroll-mt-20 lg:sticky lg:top-24 lg:order-2")}>
+                <Suspense fallback={<Skeleton className="h-[62dvh] rounded-none lg:h-[calc(100dvh-12rem)]" />}>
                   <PlaceMap
-                    className="h-[24rem] sm:h-[28rem] lg:h-[min(calc(100dvh-8rem),44rem)]"
+                    className={expanded ? "h-full" : "h-[62dvh] min-h-[22rem] sm:h-[66dvh] lg:h-[calc(100dvh-12rem)] lg:min-h-[30rem]"}
+                    expanded={expanded}
+                    onToggleExpand={() => setMapExpanded((value) => !value)}
                     places={results}
                     coordinates={coordinates}
                     proximity={proximity}
@@ -273,36 +334,39 @@ export default function Explore() {
                     focusId={focusId}
                     onHover={setHoveredId}
                     onSelect={selectFromMap}
-                    onOpen={(place) => setDetailId(place.id)}
+                    onOpen={(place) => { setMapExpanded(false); setDetailId(place.id); }}
                   />
                 </Suspense>
               </Card>
-              <div className="lg:order-1">
-                {!results.length && !loading && emptyResults}
-                <div className="space-y-1">
-                  {results.map((place) => (
-                    <PlaceRow
-                      key={place.id}
-                      compact
-                      place={place}
-                      activity={scheduleByPlace.get(place.id)}
-                      proximity={proximity.get(place.id)}
-                      hotel={hotel}
-                      point={coordinates.get(place.id)}
-                      travelMode={travelMode}
-                      active={hoveredId === place.id || selectedId === place.id}
-                      onHover={hoverFromList}
-                      onSelect={selectFromList}
-                      onOpen={() => setDetailId(place.id)}
-                    />
-                  ))}
-                </div>
-                <div className="mt-4 space-y-2 border-t border-line pt-4 text-xs leading-5 text-muted">
-                  <p>Les emplacements sont estimés à partir des adresses. Survolez ou touchez une adresse pour voir le trajet depuis l'hébergement (en pointillés quand il n'est qu'approximatif). La carte a besoin d'une connexion pour s'afficher la première fois.</p>
-                  {locating ? <p role="status">Placement des adresses sur la carte…</p>
-                    : unlocated.length > 0 && <p>Non placées sur la carte : {unlocated.map((place, index) => <span key={place.id}>{index > 0 && ", "}<button type="button" onClick={() => setDetailId(place.id)} className="font-semibold text-primary">{place.name}</button></span>)}.</p>}
-                </div>
+              <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-24 lg:order-1 lg:h-[calc(100dvh-12rem)] lg:min-h-[30rem]">
+                {filterPanel(true)}
+                {!results.length && !loading ? <div className="order-1 min-h-0 overflow-y-auto lg:order-2">{emptyResults}</div> : (
+                  <div ref={listRef} className="order-1 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 lg:order-2 lg:min-h-0 lg:flex-1 lg:snap-none lg:flex-col lg:gap-1 lg:overflow-y-auto lg:overflow-x-hidden lg:pr-1">
+                    {results.map((place) => (
+                      <div key={place.id} {...freshProps(place.id, "w-[85%] shrink-0 snap-center rounded-2xl border border-line sm:w-80 lg:w-auto lg:border-0")}>
+                        <PlaceRow
+                          compact
+                          place={place}
+                          activity={scheduleByPlace.get(place.id)}
+                          proximity={proximity.get(place.id)}
+                          hotel={hotel}
+                          point={coordinates.get(place.id)}
+                          travelMode={travelMode}
+                          active={hoveredId === place.id || selectedId === place.id}
+                          onHover={hoverFromList}
+                          onSelect={selectFromList}
+                          onOpen={() => setDetailId(place.id)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
+            </div>
+            <div className="space-y-2 text-xs leading-5 text-muted">
+              <p>Les emplacements sont estimés à partir des adresses. Survolez ou touchez une adresse pour voir le trajet depuis l'hébergement (en pointillés quand il n'est qu'approximatif). La carte a besoin d'une connexion pour s'afficher la première fois.</p>
+              {locating ? <p role="status">Placement des adresses sur la carte…</p>
+                : unlocated.length > 0 && <p>Non placées sur la carte : {unlocated.map((place, index) => <span key={place.id}>{index > 0 && ", "}<button type="button" onClick={() => setDetailId(place.id)} className="font-semibold text-primary">{place.name}</button></span>)}.</p>}
             </div>
           </div>
         ) : (

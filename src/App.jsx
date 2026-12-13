@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { motion } from "framer-motion";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType, useParams } from "react-router-dom";
 import { LoaderCircle } from "lucide-react";
 import { AdminAuthProvider, useAdminAuth } from "./auth/AdminAuth";
@@ -9,6 +8,7 @@ import BackBar from "./components/layout/BackBar";
 import Header from "./components/layout/Header";
 import CommandPalette from "./components/layout/CommandPalette";
 import Dock from "./components/layout/Dock";
+import TripJournalTransition, { TripJournalProvider } from "./components/trips/TripJournalTransition";
 import { OfflineSyncProvider } from "./hooks/useOfflineSync";
 import { TripContextProvider } from "./contexts/TripContext";
 import Skeleton, { LoadingState } from "./components/ui/Skeleton";
@@ -47,8 +47,24 @@ function AdminProtectedRoute({ children }) {
   return children;
 }
 
+/** Ordre des vues du carnet : Aperçu, Explorer, Carnet & Proches, Budget, puis les outils. */
+const VIEW_RANKS = { "": 0, explorer: 1, visites: 1, food: 1, pubs: 1, family: 2, map: 2, share: 2, budget: 3, documents: 4, checklist: 4, admin: 4 };
+
+function viewRank(pathname) {
+  const [root, , view = ""] = pathname.split("/").slice(1);
+  return root === "trip" ? VIEW_RANKS[view] ?? 0 : -1;
+}
+
+/** Sens de la page tournée : 1 vers l'avant, -1 vers l'arrière, 0 sur place. */
+function useTurnDirection(pathname) {
+  const [turn, setTurn] = useState({ pathname, direction: 0 });
+  if (turn.pathname !== pathname) setTurn({ pathname, direction: Math.sign(viewRank(pathname) - viewRank(turn.pathname)) });
+  return turn.direction;
+}
+
 function AppShell({ children }) {
   const location = useLocation();
+  const direction = useTurnDirection(location.pathname);
   const navigationType = useNavigationType();
   const { session } = useAdminAuth();
   const tripContext = useTrip();
@@ -77,13 +93,15 @@ function AppShell({ children }) {
   }, [session]);
 
   return (
-    <div className="min-h-screen bg-ink text-white">
+    <div className="min-h-screen overflow-x-clip bg-ink text-white">
       <Header />
       <main className="mx-auto max-w-7xl px-5 pb-10 pt-8 sm:px-8 sm:pt-10 md:px-10 md:pt-12">
-        <motion.div key={location.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: "easeOut" }}>
+        <div key={location.pathname}>
           <BackBar />
-          <Suspense fallback={<RouteLoader />}>{children}</Suspense>
-        </motion.div>
+          <Suspense fallback={<RouteLoader />}>
+            <div className="paper-enter" style={direction ? { "--turn-x": `${direction * 16}px`, "--turn-y": "0px" } : undefined}>{children}</div>
+          </Suspense>
+        </div>
       </main>
       {/* La landing des visiteurs (`/`) a son propre footer éditorial. */}
       {!(location.pathname === "/" && !session) && (
@@ -119,6 +137,7 @@ function TripRoutes() {
   );
 }
 
+/** L'entrée dans un voyage depuis le hub est jouée par `TripJournalTransition` (portail global), pas ici. */
 function TripRouteLayout() {
   return <TripContextProvider><TripRoutes /></TripContextProvider>;
 }
@@ -138,5 +157,5 @@ function AppContent() {
 }
 
 export default function App() {
-  return <BrowserRouter><AdminAuthProvider><OfflineSyncProvider><LocationSharingProvider><ToastProvider><AppContent /></ToastProvider></LocationSharingProvider></OfflineSyncProvider></AdminAuthProvider></BrowserRouter>;
+  return <BrowserRouter><AdminAuthProvider><OfflineSyncProvider><LocationSharingProvider><ToastProvider><TripJournalProvider><AppContent /><TripJournalTransition /></TripJournalProvider></ToastProvider></LocationSharingProvider></OfflineSyncProvider></AdminAuthProvider></BrowserRouter>;
 }
