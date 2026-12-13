@@ -78,7 +78,7 @@ function AppShell({ children }) {
 
   return (
     <div className="min-h-screen bg-ink text-white">
-      <Header onOpenPalette={setPaletteMode} />
+      <Header />
       <main className="mx-auto max-w-7xl px-5 pb-10 pt-8 sm:px-8 sm:pt-10 md:px-10 md:pt-12">
         <motion.div key={location.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16, ease: "easeOut" }}>
           <BackBar />
@@ -89,7 +89,7 @@ function AppShell({ children }) {
       {!(location.pathname === "/" && !session) && (
         <footer className={`text-center text-xs text-muted ${tripContext ? "pb-28 md:pb-32" : "pb-8"}`}>HeyHans · Votre concierge de voyage personnel</footer>
       )}
-      {tripContext && <Dock onSwitchTrip={() => setPaletteMode("trips")} />}
+      {tripContext && <Dock />}
       {session && <CommandPalette mode={paletteMode} onClose={closePalette} />}
     </div>
   );

@@ -114,7 +114,7 @@ export default function useVaultDocuments() {
     try {
       const persistent = await cacheDocumentForOffline(document);
       setSavedOffline(await loadSavedOffline());
-      if (!persistent) setOfflineWarning("Le document est enregistré hors ligne, mais le navigateur ne garantit pas sa conservation après un nettoyage du stockage.");
+      if (!persistent) setOfflineWarning("Le document est enregistré, mais votre appareil pourrait l'effacer s'il manque de place.");
     } catch (downloadError) {
       setError(getErrorMessage(downloadError));
     } finally {

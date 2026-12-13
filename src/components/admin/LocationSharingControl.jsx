@@ -42,7 +42,7 @@ export default function LocationSharingControl() {
             <p className="mt-1 max-w-xl text-sm leading-6 text-muted">Mettre en pause garde votre dernière position visible ; l'effacer la retire immédiatement du voyage.</p>
           </div>
         </div>
-        <Badge tone={trackingHere ? "success" : "neutral"} icon={trackingHere ? Radio : Pause}>{trackingHere ? "Suivi GPS en cours" : sharingHere ? "En pause" : "Partage inactif"}</Badge>
+        <Badge tone={trackingHere ? "success" : "neutral"} icon={trackingHere ? Radio : Pause}>{trackingHere ? "Position partagée" : sharingHere ? "En pause" : "Partage inactif"}</Badge>
       </div>
       {(error || clearError) && <Alert tone="error" className="mt-4">{clearError || error}</Alert>}
       <div className="mt-5 flex flex-wrap gap-3">

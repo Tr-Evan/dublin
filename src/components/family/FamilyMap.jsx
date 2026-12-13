@@ -173,7 +173,7 @@ export default function FamilyMap() {
         <div className="mx-5 mb-5 rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-6 text-center sm:mx-6">
           <MapPin size={23} className="mx-auto text-mint" />
           <p className="mt-3 text-sm font-medium text-white">{loading ? "Chargement des positions…" : "Aucune position enregistrée"}</p>
-          <p className="mt-1 text-xs leading-5 text-muted">Les utilisateurs apparaîtront ici après leur première activation du partage.</p>
+          <p className="mt-1 text-xs leading-5 text-muted">Les voyageurs apparaîtront ici dès qu'ils partageront leur position.</p>
         </div>
       )}
     </section>

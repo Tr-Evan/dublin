@@ -42,7 +42,7 @@ function DocumentThumbnail({ document }) {
   }, [document, mimeType]);
 
   if (!mimeType?.startsWith("image/")) {
-    return <span className="grid h-16 w-16 shrink-0 place-items-center rounded-xl border border-amber-200/15 bg-amber-200/[0.04] px-2 text-center text-[10px] leading-4 text-amber-100">Ancien PDF<br />à remplacer</span>;
+    return <span className="grid h-16 w-16 shrink-0 place-items-center rounded-xl border border-amber-200/15 bg-amber-200/[0.04] px-2 text-center text-[10px] leading-4 text-amber-100">PDF<br />à remplacer</span>;
   }
   if (loadError) {
     return <span role="img" aria-label={`Aperçu indisponible : ${loadError}`} className="grid h-16 w-16 shrink-0 place-items-center rounded-xl border border-line bg-ink/70"><FileImage size={20} className="text-slate-500" /></span>;
@@ -67,8 +67,8 @@ export default function VaultDocumentList({ documents, savedOffline, busy, onDow
               <p className="mt-1 text-xs text-muted">{fileSize ? `${(fileSize / 1024 / 1024).toFixed(1)} Mo` : "Taille inconnue"}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {cached && <Badge tone="mint" icon={Check}>Disponible hors ligne</Badge>}
-              {onDownload && <button type="button" onClick={() => void onDownload(document)} disabled={busy === document.id} aria-label={cached ? `Télécharger ${document.title}` : `Enregistrer ${document.title} hors ligne`} title={cached ? "Retélécharger" : "Enregistrer et télécharger pour le mode hors ligne"} className="rounded-xl border border-line p-2.5 text-slate-300 transition hover:bg-surface hover:text-mint disabled:opacity-50">
+              {cached && <Badge tone="mint" icon={Check}>Sur cet appareil</Badge>}
+              {onDownload && <button type="button" onClick={() => void onDownload(document)} disabled={busy === document.id} aria-label={cached ? `Télécharger ${document.title}` : `Enregistrer ${document.title} sur cet appareil`} title={cached ? "Télécharger à nouveau" : "Enregistrer sur cet appareil"} className="rounded-xl border border-line p-2.5 text-slate-300 transition hover:bg-surface hover:text-mint disabled:opacity-50">
                 {busy === document.id ? <LoaderCircle size={17} className="animate-spin" /> : <CloudDownload size={17} />}
               </button>}
               {onPreview && mimeType?.startsWith("image/") && <button type="button" onClick={() => void onPreview(document)} disabled={busy === document.id} aria-label={`Ouvrir ${document.title}`} title="Ouvrir l'image" className="rounded-xl border border-line p-2.5 text-slate-300 transition hover:bg-surface hover:text-mint disabled:opacity-50"><Eye size={17} /></button>}

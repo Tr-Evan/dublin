@@ -147,7 +147,7 @@ export default function Journal() {
 
       {error && <Alert tone="error">{error}</Alert>}
       {canWrite && syncError && <Alert tone="error">{syncError}</Alert>}
-      {canWrite && (pendingCount > 0 || syncing) && <Alert tone="warning" icon={CloudUpload}>{syncing ? "Envoi des souvenirs enregistrés hors ligne…" : `${pendingCount} souvenir${pendingCount === 1 ? "" : "s"} en attente d'envoi : départ automatique au retour du réseau.`}</Alert>}
+      {canWrite && (pendingCount > 0 || syncing) && <Alert tone="warning" icon={CloudUpload}>{syncing ? "Envoi de vos souvenirs écrits sans réseau…" : `${pendingCount} souvenir${pendingCount === 1 ? "" : "s"} en attente d'envoi : départ automatique au retour du réseau.`}</Alert>}
 
       {days.length > 1 && (
         <nav aria-label="Aller à une journée" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
@@ -203,7 +203,7 @@ export default function Journal() {
       {scheduleError && <p role="status" className="text-sm text-muted">Le programme est momentanément indisponible. Les souvenirs restent consultables ici.</p>}
       {canWrite && days.length > 0 && <div className="flex justify-center border-t border-line pt-6">{publishButton}</div>}
 
-      {canWrite && composing && <FamilyUpdateComposer tripId={tripId} destination={trip.destination} startDate={trip.startDate} endDate={trip.endDate} userId={session.user.id} onClose={() => setComposing(false)} onPublished={addPublished} onQueued={() => { toast("Réseau indisponible. Sauvegardé hors ligne, envoi automatique dès le retour de la connexion.", { duration: 8000 }); void refreshPendingCount(); }} />}
+      {canWrite && composing && <FamilyUpdateComposer tripId={tripId} destination={trip.destination} startDate={trip.startDate} endDate={trip.endDate} userId={session.user.id} onClose={() => setComposing(false)} onPublished={addPublished} onQueued={() => { toast("Pas de réseau : votre souvenir est gardé sur cet appareil et partira dès le retour de la connexion.", { duration: 8000 }); void refreshPendingCount(); }} />}
     </section>
   );
 }

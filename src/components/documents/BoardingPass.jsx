@@ -16,8 +16,8 @@ export default function BoardingPass({ slot, document, offline, children }) {
   const status = !document
     ? { tone: "neutral", icon: CircleDashed, label: "Billet à ajouter" }
     : offline
-      ? { tone: "success", icon: CheckCircle2, label: "Disponible hors ligne" }
-      : { tone: "amber", icon: CloudOff, label: "En ligne seulement" };
+      ? { tone: "success", icon: CheckCircle2, label: "Sur cet appareil" }
+      : { tone: "amber", icon: CloudOff, label: "Pas encore enregistré" };
 
   return (
     <Card as="article" padding="none" className="flex flex-col overflow-hidden" aria-label={slot.title}>

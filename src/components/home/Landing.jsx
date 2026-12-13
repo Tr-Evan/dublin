@@ -10,6 +10,7 @@ import {
   MapPin,
   NotebookPen,
   Plane,
+  Plus,
   QrCode,
   Radio,
   Sun,
@@ -134,20 +135,22 @@ function Hero() {
   return (
     <section className="grid items-center gap-14 pb-10 pt-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-16 lg:pt-6">
       <Reveal>
-        <Badge tone="primary" icon={Compass}>Itinéraires · Carnet · Budget · Billets</Badge>
-        <h1 className="mt-6 text-5xl font-semibold leading-[1.02] tracking-tight text-fg sm:text-6xl lg:text-7xl">
-          Voyagez l'esprit <em className="font-display italic text-primary">léger</em>.
-        </h1>
-        <p className="mt-5 font-display text-2xl text-fg/80 sm:text-[1.7rem]">Votre concierge de voyage personnel.</p>
-        <p className="mt-4 max-w-xl text-base leading-7 text-muted">
-          HeyHans réunit ce qui compte pendant un voyage : les bonnes adresses autour de votre hébergement, le carnet de bord partagé avec vos proches, les comptes du groupe et vos billets, même sans réseau.
-        </p>
+        <header>
+          <Badge tone="primary" icon={Compass}>Itinéraires · Carnet · Budget · Billets</Badge>
+          <h1 className="mt-6 text-4xl font-semibold leading-[1.05] tracking-tight text-fg sm:text-5xl lg:text-6xl">
+            Organisez votre voyage à plusieurs, l'esprit <em className="font-display italic text-primary">léger</em>.
+          </h1>
+          <p className="mt-5 font-display text-2xl text-fg/80 sm:text-[1.7rem]">Votre concierge de voyage personnel.</p>
+          <p className="mt-4 max-w-xl text-base leading-7 text-muted">
+            HeyHans réunit ce qui compte en voyage : un itinéraire autour de votre hôtel, un carnet partagé avec vos proches, les comptes du groupe et vos billets, à garder sur votre téléphone même sans réseau.
+          </p>
+        </header>
         <div className="mt-8 flex flex-wrap gap-3">
           <Button as={Link} to="/admin?mode=signup" icon={ArrowRight} className="min-h-12 px-6 text-base shadow-glow">Commencer un voyage</Button>
           <Button as={Link} to="/admin" variant="secondary" icon={LogIn} iconPosition="start" className="min-h-12 px-6 text-base">Se connecter</Button>
         </div>
         <ul className="mt-9 flex flex-wrap gap-x-6 gap-y-3 text-sm text-muted">
-          {[[WifiOff, "Fonctionne hors-ligne"], [QrCode, "Partage par QR code"], [Users, "Pensé pour voyager à plusieurs"]].map(([Icon, label]) => (
+          {[[WifiOff, "Billets disponibles sans réseau"], [QrCode, "Invitation par QR code"], [Users, "Pensé pour voyager à plusieurs"]].map(([Icon, label]) => (
             <li key={label} className="flex items-center gap-2"><Icon size={16} className="text-primary" aria-hidden="true" />{label}</li>
           ))}
         </ul>
@@ -162,7 +165,7 @@ function Hero() {
 function ExploreVignette() {
   return (
     <div className={cn(glass, "w-full max-w-[18rem] p-4")}>
-      <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-primary"><Footprints size={13} aria-hidden="true" />Autour de l'hébergement</p>
+      <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-primary"><Footprints size={13} aria-hidden="true" />Autour de l'hôtel</p>
       <ul className="mt-3 space-y-2.5">
         {[["Café Lumen", "Food", "350 m", "terracotta"], ["Galerie nationale", "Visite", "900 m", "ocean"], ["The Old Stag", "Pub", "1,2 km", "sage"]].map(([name, kind, distance, tone]) => (
           <li key={name} className="flex items-center justify-between gap-3 text-sm">
@@ -179,7 +182,7 @@ function JournalVignette() {
   const origin = typeof window !== "undefined" ? window.location.origin : "https://heyhans.app";
   return (
     <div className={cn(glass, "flex w-full max-w-[18rem] items-center gap-4 p-4")}>
-      <div className="shrink-0 rounded-xl bg-[#fff] p-2"><QRCodeSVG value={`${origin}/`} size={76} bgColor="#ffffff" fgColor="#1e2430" level="L" /></div>
+      <div className="shrink-0 rounded-xl bg-[#fff] p-2"><QRCodeSVG value={`${origin}/`} title="Exemple de QR code d'invitation à un carnet de voyage" size={76} bgColor="#ffffff" fgColor="#1e2430" level="L" /></div>
       <div>
         <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--color-success-text)]"><Radio size={13} aria-hidden="true" />En direct</p>
         <p className="mt-1 text-sm font-semibold text-fg">Suivez notre voyage</p>
@@ -220,7 +223,7 @@ function VaultVignette() {
         </div>
       </div>
       <div className={cn(glass, "p-4")}>
-        <p className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">Checklist <span className="flex items-center gap-1 normal-case tracking-normal text-muted"><WifiOff size={12} aria-hidden="true" />Hors-ligne</span></p>
+        <p className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">Préparatifs <span className="flex items-center gap-1 normal-case tracking-normal text-muted"><Users size={12} aria-hidden="true" />Partagés</span></p>
         <ul className="mt-2.5 space-y-2 text-sm">
           {[["Passeports", true], ["Adaptateur secteur", true], ["Crème solaire", false]].map(([label, done]) => (
             <li key={label} className="flex items-center gap-2.5">
@@ -240,9 +243,9 @@ const PILLARS = [
     number: "01",
     icon: MapPin,
     eyebrow: "Itinéraires & découvertes",
-    title: "Le meilleur du quartier, à deux pas de votre hébergement.",
-    text: "Visites, restaurants, pubs : HeyHans classe chaque adresse par distance depuis là où vous dormez et construit le programme jour par jour avec le groupe.",
-    points: ["Lieux triés par distance réelle", "Programme partagé, modifiable par les voyageurs", "Carte et itinéraires en un geste"],
+    title: "Un itinéraire autour de votre hôtel, sans courir partout.",
+    text: "Visites, restaurants, pubs : HeyHans classe chaque adresse selon sa distance depuis là où vous dormez, et vous construisez le programme jour par jour avec le groupe.",
+    points: ["Adresses classées de la plus proche à la plus lointaine", "Programme partagé, modifiable par les voyageurs", "Carte et trajets en un geste"],
     photo: PHOTOS.explore,
     alt: "Une voyageuse sac au dos dans une ruelle pavée d'une vieille ville italienne",
     Vignette: ExploreVignette,
@@ -252,9 +255,9 @@ const PILLARS = [
     number: "02",
     icon: NotebookPen,
     eyebrow: "Carnet de bord & partage en direct",
-    title: "Vos proches vivent le voyage avec vous, en temps réel.",
-    text: "Photos, récits et étapes publiés au fil de l'eau. Un QR code suffit pour inviter la famille en lecture seule : elle suit l'aventure sans rien pouvoir dérégler.",
-    points: ["Carnet illustré publié en direct", "Invitation par QR code ou lien", "Position partagée, uniquement si vous le choisissez"],
+    title: "Partagez vos souvenirs de voyage en direct avec vos proches.",
+    text: "Photos, récits et étapes publiés au fil de l'eau. Un lien privé ou un QR code suffit pour inviter la famille : elle suit l'aventure sans rien pouvoir modifier.",
+    points: ["Carnet illustré publié en direct", "Invitation privée par lien ou QR code", "Position partagée, uniquement si vous le choisissez"],
     photo: PHOTOS.journal,
     alt: "Carnet de voyage, photos imprimées, appareil photo et boussole sur une table en bois",
     Vignette: JournalVignette,
@@ -264,9 +267,9 @@ const PILLARS = [
     number: "03",
     icon: Wallet,
     eyebrow: "Budget partagé",
-    title: "Les comptes entre amis, sans prise de tête.",
-    text: "Chacun note ce qu'il paie, HeyHans calcule qui doit combien à qui, comme un Tricount intégré à votre voyage. Les remboursements se règlent en un geste.",
-    points: ["Dépenses partagées ou personnelles", "Équilibre du groupe calculé en direct", "Invisible pour les proches invités"],
+    title: "Gérez le budget du voyage à plusieurs, sans prise de tête.",
+    text: "Chacun note ce qu'il paie, HeyHans calcule qui doit combien à qui, comme un Tricount intégré à votre voyage. Les remboursements se notent en un geste.",
+    points: ["Dépenses partagées ou personnelles", "Comptes du groupe mis à jour en direct", "Invisible pour les proches invités"],
     photo: PHOTOS.budget,
     alt: "Un groupe d'amis randonneurs qui rient au pied des Dolomites",
     Vignette: BudgetVignette,
@@ -275,10 +278,10 @@ const PILLARS = [
     id: "coffre-fort",
     number: "04",
     icon: LockKeyhole,
-    eyebrow: "Coffre-fort & checklist",
-    title: "Billets, réservations, check-list : tout est là, même sans réseau.",
-    text: "Cartes d'embarquement, vouchers et réservations rangés dans un coffre-fort privé, réservé aux voyageurs. La check-list du groupe reste consultable hors-ligne.",
-    points: ["Documents privés, liens d'accès temporaires", "Check-list collaborative", "Disponible hors-ligne, synchronisé au retour du réseau"],
+    eyebrow: "Billets & préparatifs",
+    title: "Vos billets de voyage accessibles, même sans réseau.",
+    text: "Cartes d'embarquement et réservations rangées dans un coffre-fort privé, réservé aux voyageurs. Enregistrez-les sur votre téléphone avant le départ, et préparez les valises avec la liste partagée.",
+    points: ["Documents réservés aux voyageurs", "Liste de préparatifs partagée", "Une copie des billets gardée sur votre téléphone"],
     photo: PHOTOS.vault,
     alt: "Un voyageur détendu dans un aéroport, valise à côté, un avion décolle derrière la vitre",
     Vignette: VaultVignette,
@@ -319,9 +322,9 @@ function Pillar({ pillar, index }) {
 /* ---------------------------------------------------- Comment ça marche */
 
 const STEPS = [
-  { icon: Compass, title: "Créez le voyage", text: "Une destination, des dates, une couleur. HeyHans prépare l'espace du voyage." },
-  { icon: Users, title: "Invitez votre tribu", text: "Chacun reçoit le bon rôle, et donc le bon accès.", roles: true },
-  { icon: Plane, title: "Partez, Hans suit", text: "Tout se synchronise entre vous, et reste disponible quand le réseau disparaît." },
+  { icon: Compass, title: "Créez le voyage", text: "Une destination, des dates, une couleur. HeyHans prépare l'espace de votre voyage." },
+  { icon: Users, title: "Invitez votre tribu", text: "Chacun reçoit son lien d'invitation privé, avec l'accès qui lui convient.", roles: true },
+  { icon: Plane, title: "Partez, Hans suit", text: "Programme, souvenirs et comptes sont partagés avec le groupe au fil du voyage." },
 ];
 
 function HowItWorks() {
@@ -329,12 +332,12 @@ function HowItWorks() {
     <section aria-labelledby="landing-steps" className="py-6">
       <Reveal className="mx-auto max-w-2xl text-center">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Comment ça marche</p>
-        <h2 id="landing-steps" className="mt-3 text-3xl font-semibold tracking-tight text-fg sm:text-4xl">Trois étapes, zéro tableur.</h2>
+        <h2 id="landing-steps" className="mt-3 text-3xl font-semibold tracking-tight text-fg sm:text-4xl">Organiser un voyage à plusieurs en trois étapes, sans tableur.</h2>
       </Reveal>
       <div className="mt-10 grid gap-4 md:grid-cols-3">
         {STEPS.map(({ icon: Icon, title, text, roles }, index) => (
           <Reveal key={title} delay={index * 0.08}>
-            <Card variant={index === 1 ? "hero" : "sand"} padding="lg" className="h-full">
+            <Card as="article" variant={index === 1 ? "hero" : "sand"} padding="lg" className="h-full">
               <div className="flex items-center justify-between">
                 <span className="grid h-11 w-11 place-items-center rounded-2xl bg-elevated text-primary shadow-soft-sm"><Icon size={20} aria-hidden="true" /></span>
                 <span className="font-display text-4xl font-semibold text-fg/15">0{index + 1}</span>
@@ -356,17 +359,64 @@ function HowItWorks() {
   );
 }
 
+/* ----------------------------------------------------------------- FAQ */
+
+const FAQ = [
+  {
+    question: "Comment organiser un voyage à plusieurs avec HeyHans ?",
+    answer: "Créez le voyage avec sa destination et ses dates, puis envoyez un lien d'invitation privé à chacun. Les voyageurs ajoutent des adresses, construisent le programme, notent leurs dépenses et cochent les préparatifs au même endroit.",
+  },
+  {
+    question: "Mes proches peuvent-ils suivre le voyage sans rien modifier ?",
+    answer: "Oui. Invitez-les comme proches : après avoir créé leur compte, ils suivent le carnet et les photos, sans pouvoir les modifier et sans accès au budget ni aux billets. La position d'un voyageur n'apparaît que s'il choisit de la partager.",
+  },
+  {
+    question: "HeyHans propose-t-il des adresses autour de mon hôtel ?",
+    answer: "Oui. Indiquez l'adresse de votre hébergement : HeyHans peut suggérer des visites, des restaurants et des sorties autour, classés par distance. Vérifiez les horaires et les tarifs avant de vous déplacer.",
+  },
+  {
+    question: "Mes billets sont-ils accessibles sans connexion ?",
+    answer: "Oui, en les préparant avant le départ. Ajoutez une photo ou une capture d'écran de chaque billet, puis téléchargez-la depuis le coffre-fort : la copie rangée dans les fichiers de votre téléphone reste consultable en mode avion.",
+  },
+  {
+    question: "Comment sont répartis les frais entre voyageurs ?",
+    answer: "Chacun ajoute ce qu'il a payé et précise si la dépense est partagée. HeyHans indique qui doit combien à qui, et le remboursement se note en un geste.",
+  },
+];
+
+function Faq() {
+  return (
+    <section aria-labelledby="landing-faq" id="questions" className="mx-auto max-w-3xl scroll-mt-28">
+      <Reveal className="text-center">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Questions fréquentes</p>
+        <h2 id="landing-faq" className="mt-3 text-3xl font-semibold tracking-tight text-fg sm:text-4xl">Avant de partir, vos questions.</h2>
+      </Reveal>
+      <div className="mt-10 divide-y divide-line border-y border-line">
+        {FAQ.map(({ question, answer }) => (
+          <details key={question} className="group">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 [&::-webkit-details-marker]:hidden">
+              <h3 className="text-base font-semibold text-fg sm:text-lg">{question}</h3>
+              <Plus size={18} aria-hidden="true" className="shrink-0 text-primary transition group-open:rotate-45" />
+            </summary>
+            <p className="pb-5 text-sm leading-7 text-muted">{answer}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /* ------------------------------------------------- Appel final + footer */
 
 function ClosingCta() {
   return (
     <Reveal>
       <section className="relative overflow-hidden rounded-[2.25rem]">
-        <Photo id={PHOTOS.closing} alt="" fill sizes="(min-width: 1280px) 1200px, 100vw" />
+        <Photo id={PHOTOS.closing} alt="Le pont du Rialto et les façades claires du Grand Canal à Venise" fill sizes="(min-width: 1280px) 1200px, 100vw" />
         <div aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(100deg,rgb(30_36_48/0.82)_0%,rgb(30_36_48/0.55)_50%,rgb(30_36_48/0.15)_100%)]" />
         <div className="relative max-w-xl px-7 py-16 sm:px-12 sm:py-20">
           <p className="text-on-dark text-xs font-semibold uppercase tracking-[0.2em] opacity-80">Prochaine escale</p>
-          <h2 className="text-on-dark mt-3 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">Votre prochain voyage commence ici.</h2>
+          <h2 className="text-on-dark mt-3 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">Préparez votre prochain voyage avec HeyHans.</h2>
           <p className="text-on-dark mt-4 text-base leading-7 opacity-85">Créez votre carnet, invitez vos compagnons de route et laissez Hans veiller sur les détails.</p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button as={Link} to="/admin?mode=signup" icon={ArrowRight} className="min-h-12 px-6 text-base">Commencer un voyage</Button>
@@ -396,6 +446,7 @@ function LandingFooter() {
             {PILLARS.map((pillar) => (
               <li key={pillar.id}><a href={`#${pillar.id}`} className="text-muted transition hover:text-primary">{pillar.eyebrow}</a></li>
             ))}
+            <li><a href="#questions" className="text-muted transition hover:text-primary">Questions fréquentes</a></li>
           </ul>
         </nav>
         <div>
@@ -422,13 +473,14 @@ export default function Landing() {
       <section aria-labelledby="landing-pillars" className="mt-24 sm:mt-32">
         <Reveal className="max-w-2xl">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Tout votre voyage, au même endroit</p>
-          <h2 id="landing-pillars" className="mt-3 text-3xl font-semibold tracking-tight text-fg sm:text-5xl">Un concierge qui pense à tout, pour que vous n'y pensiez plus.</h2>
+          <h2 id="landing-pillars" className="mt-3 text-3xl font-semibold tracking-tight text-fg sm:text-5xl">Itinéraire, souvenirs, budget et billets : un concierge de voyage qui pense à tout.</h2>
         </Reveal>
         <div className="mt-16 space-y-24 sm:space-y-32">
           {PILLARS.map((pillar, index) => <Pillar key={pillar.id} pillar={pillar} index={index} />)}
         </div>
       </section>
       <div className="mt-28 sm:mt-36"><HowItWorks /></div>
+      <div className="mt-28 sm:mt-36"><Faq /></div>
       <div className="mt-20"><ClosingCta /></div>
       <LandingFooter />
     </div>

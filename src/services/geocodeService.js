@@ -2,8 +2,10 @@
  * Coordonnées des destinations de voyage (carte 3D du hub).
  * Ordre de résolution : coordonnées stockées sur le voyage → cache localStorage → géocodage Open-Meteo.
  * Seul le nom de la destination quitte le navigateur (même service que la météo).
- * L'autocomplétion du formulaire de voyage n'envoie que le texte saisi (Open-Meteo, Photon).
+ * L'autocomplétion du formulaire de voyage n'envoie que le texte saisi (Open-Meteo, /api/geocode).
  */
+import { buildNominatimUrl, isValidCoordinates, parseNominatim } from "../utils/geocodeProviders";
+
 const geocodingUrl = "https://geocoding-api.open-meteo.com/v1/search";
 const CACHE_PREFIX = "heyhans-geocode-v1:";
 // Une destination introuvable est retentée au bout d'une semaine, pas à chaque visite.
@@ -18,10 +20,6 @@ function normalize(value) {
 }
 
 const cacheKey = (destination) => `${CACHE_PREFIX}${normalize(destination)}`;
-
-function isValidCoordinates(lat, lng) {
-  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-}
 
 /** Coordonnées déjà portées par le voyage (colonnes optionnelles `destination_lat`/`destination_lng`, ou `latitude`/`longitude`). */
 function storedCoordinates(trip) {
@@ -137,7 +135,7 @@ export function getKnownPlaceCoordinates(place, near) {
   }
 }
 
-/** Situe une adresse près de `near` (Photon). Seuls l'adresse et le nom du lieu quittent le navigateur. */
+/** Situe une adresse près de `near` (Photon ou Nominatim). Seuls l'adresse et le nom du lieu quittent le navigateur. */
 export async function geocodePlace(place, near, signal) {
   let coordinates = null;
   for (const query of placeQueries(place)) {
@@ -156,62 +154,63 @@ export async function geocodePlace(place, near, signal) {
   return coordinates;
 }
 
-const photonUrl = "https://photon.komoot.io/api/";
-// Environ 50 km autour du centre de la destination.
-const NEARBY_RADIUS_DEG = 0.45;
-const LODGING_TYPES = new Set(["hotel", "hostel", "guest_house", "apartment", "motel", "chalet", "camp_site", "caravan_site", "alpine_hut"]);
+const SEARCH_CACHE_PREFIX = "heyhans-search-v1:";
 
-function formatPhotonAddress(properties) {
-  const street = [properties.housenumber, properties.street].filter(Boolean).join(" ");
-  const locality = [properties.postcode, properties.city || properties.town || properties.village || properties.locality || properties.district]
-    .filter(Boolean)
-    .join(" ");
-  return [street, locality, properties.country].filter(Boolean).join(", ");
+function readSearchCache(key) {
+  try {
+    const results = JSON.parse(sessionStorage.getItem(SEARCH_CACHE_PREFIX + key));
+    return Array.isArray(results) ? results : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSearchCache(key, results) {
+  try {
+    sessionStorage.setItem(SEARCH_CACHE_PREFIX + key, JSON.stringify(results));
+  } catch {
+    // Stockage plein ou désactivé : la recherche sera simplement refaite.
+  }
+}
+
+function searchError(status) {
+  return new Error(`Le service de recherche d'adresses répond ${status}.`);
+}
+
+/** Proxy `/api/geocode` en priorité ; Nominatim en direct quand le proxy n'existe pas (serveur Vite local). */
+async function requestPlaces({ q, near }, signal) {
+  const params = new URLSearchParams({ q, limit: "7", lang: "fr" });
+  if (near) {
+    params.set("lat", String(near.lat));
+    params.set("lon", String(near.lng));
+  }
+  const options = { signal, headers: { Accept: "application/json" } };
+  const response = await fetch(`/api/geocode?${params}`, options);
+  const isJson = response.headers.get("content-type")?.includes("application/json");
+  // Sans fonctions Vercel, Vite répond 404, ou 200 avec un contenu qui n'est pas du JSON.
+  const proxyMissing = response.status === 404 || (response.ok && !isJson);
+  if (!proxyMissing) {
+    if (!response.ok) throw searchError(response.status);
+    return (await response.json()).results ?? [];
+  }
+  const fallback = await fetch(buildNominatimUrl({ q, near }), options);
+  if (!fallback.ok) throw searchError(fallback.status);
+  return parseNominatim(await fallback.json());
 }
 
 /**
- * Autocomplétion d'hôtels et d'adresses (Photon / OpenStreetMap, sans clé), centrée sur la destination.
- * Photon est conçu pour la recherche à la frappe, contrairement à Nominatim dont la charte l'interdit.
+ * Autocomplétion d'hôtels et d'adresses (OpenStreetMap, sans clé), centrée sur la destination.
  * @param {{ near?: {lat:number,lng:number}|null, signal?: AbortSignal }} options
  * @returns {Promise<Array<{id:string,name:string,address:string,lat:number,lng:number,isLodging:boolean}>>}
  */
 export async function searchAccommodations(query, { near = null, signal } = {}) {
-  const text = query.trim();
-  if (text.length < 3) return [];
-  const params = new URLSearchParams({ q: text, limit: "7", lang: "fr" });
-  if (near && isValidCoordinates(near.lat, near.lng)) {
-    const lngSpan = Math.min(5, NEARBY_RADIUS_DEG / Math.max(0.2, Math.cos((near.lat * Math.PI) / 180)));
-    params.set("lat", String(near.lat));
-    params.set("lon", String(near.lng));
-    params.set("bbox", [
-      Math.max(-180, near.lng - lngSpan),
-      Math.max(-90, near.lat - NEARBY_RADIUS_DEG),
-      Math.min(180, near.lng + lngSpan),
-      Math.min(90, near.lat + NEARBY_RADIUS_DEG),
-    ].map((value) => value.toFixed(5)).join(","));
-  }
-  const response = await fetch(`${photonUrl}?${params}`, { signal, headers: { Accept: "application/json" } });
-  if (!response.ok) throw new Error(`Le service de recherche d'adresses répond ${response.status}.`);
-  const { features } = await response.json();
-
-  const seen = new Set();
-  return (features ?? []).flatMap((feature) => {
-    const [lng, lat] = feature?.geometry?.coordinates ?? [];
-    const properties = feature?.properties ?? {};
-    if (!isValidCoordinates(lat, lng)) return [];
-    const address = formatPhotonAddress(properties);
-    const name = properties.name || [properties.housenumber, properties.street].filter(Boolean).join(" ") || address;
-    if (!name) return [];
-    const key = `${name}|${address}`;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [{
-      id: `${properties.osm_type ?? ""}${properties.osm_id ?? key}`,
-      name,
-      address,
-      lat,
-      lng,
-      isLodging: properties.osm_key === "tourism" && LODGING_TYPES.has(properties.osm_value),
-    }];
-  });
+  const q = query.trim();
+  if (q.length < 3) return [];
+  const center = near && isValidCoordinates(near.lat, near.lng) ? { lat: near.lat, lng: near.lng } : null;
+  const key = `${center ? `${center.lat.toFixed(3)},${center.lng.toFixed(3)}` : ""}:${normalize(q)}`;
+  const cached = readSearchCache(key);
+  if (cached) return cached;
+  const results = await requestPlaces({ q, near: center }, signal);
+  if (results.length) writeSearchCache(key, results);
+  return results;
 }

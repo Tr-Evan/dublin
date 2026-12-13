@@ -29,11 +29,11 @@ export default function VaultManager() {
 
   async function upload(file, documentTitle, slotKey, busyKey) {
     if (!session?.user?.id) {
-      vault.setError("Votre session a expiré. Reconnectez-vous avant d'importer un document.");
+      vault.setError("Vous avez été déconnecté. Reconnectez-vous avant d'ajouter un document.");
       return;
     }
     if (vault.offline) {
-      vault.setError("Reconnectez-vous pour importer ou remplacer un document.");
+      vault.setError("Retrouvez une connexion pour ajouter ou remplacer un document.");
       return;
     }
     vault.setError("");
@@ -46,13 +46,13 @@ export default function VaultManager() {
           const oldOfflineFiles = (await getOfflineDocuments()).filter((document) => document.tripId === tripId && document.slotKey === slotKey && document.id !== saved.id);
           for (const oldFile of oldOfflineFiles) await deleteOfflineDocument(oldFile.id);
         } catch (cleanupError) {
-          warnings.push(`L'ancienne copie hors ligne n'a pas pu être nettoyée : ${getErrorMessage(cleanupError)}`);
+          warnings.push(`L'ancien billet enregistré sur cet appareil n'a pas pu être retiré : ${getErrorMessage(cleanupError)}`);
         }
         try {
           const { persistent } = await saveTravelDocumentOffline(saved, saved.compressedFile);
-          if (!persistent) warnings.push("Le navigateur ne garantit pas la conservation de la copie hors ligne après un nettoyage du stockage.");
+          if (!persistent) warnings.push("Votre appareil pourrait effacer cette copie s'il manque de place.");
         } catch (offlineError) {
-          warnings.push(`La copie hors ligne n'a pas pu être enregistrée : ${getErrorMessage(offlineError)}`);
+          warnings.push(`La copie sur cet appareil n'a pas pu être enregistrée : ${getErrorMessage(offlineError)}`);
         }
       }
       vault.setOfflineWarning(warnings.join(" "));
@@ -63,7 +63,7 @@ export default function VaultManager() {
         setTitle("");
       }
     } catch (uploadError) {
-      vault.setError(`Impossible d'importer le document. ${getErrorMessage(uploadError)}`);
+      vault.setError(`Impossible d'ajouter le document. ${getErrorMessage(uploadError)}`);
     } finally {
       setSaving("");
     }
@@ -76,7 +76,7 @@ export default function VaultManager() {
     try {
       const persistent = await cacheDocumentForOffline(document);
       await vault.refresh();
-      if (!persistent) vault.setOfflineWarning("Le document est enregistré hors ligne, mais le navigateur ne garantit pas sa conservation après un nettoyage du stockage.");
+      if (!persistent) vault.setOfflineWarning("Le document est enregistré, mais votre appareil pourrait l'effacer s'il manque de place.");
     } catch (downloadError) {
       vault.setError(getErrorMessage(downloadError));
     } finally {
@@ -101,8 +101,8 @@ export default function VaultManager() {
 
   return (
     <div className="space-y-8">
-      <Alert>Images JPEG, PNG ou WebP uniquement · 15 Mo maximum par image. Elles sont compressées avant l'envoi (300 Ko max). Astuce : faites une capture d'écran de vos billets PDF.</Alert>
-      {vault.offline && <Alert tone="warning" icon={WifiOff}>Hors connexion : les documents enregistrés sur cet appareil restent consultables, mais les imports et suppressions sont désactivés.</Alert>}
+      <Alert>Ajoutez une photo ou une capture d'écran de vos billets (15 Mo maximum) : HeyHans l'allège automatiquement. Pour un billet PDF, une capture d'écran suffit.</Alert>
+      {vault.offline && <Alert tone="warning" icon={WifiOff}>Pas de réseau : les documents enregistrés sur cet appareil restent consultables. L'ajout et la suppression reviendront avec la connexion.</Alert>}
       {vault.offlineWarning && <Alert tone="warning">{vault.offlineWarning}</Alert>}
       {vault.error && <Alert tone="error">{vault.error}</Alert>}
 
@@ -119,7 +119,7 @@ export default function VaultManager() {
                 {existing && <p className="truncate text-xs text-muted">Document actuel : {existing.title}</p>}
                 <DocumentFilePicker selectedFile={selectedFile} disabled={vault.offline || saving === slot.key} onFile={(file) => setSlotFiles((current) => ({ ...current, [slot.key]: file }))} />
                 <Button type="button" icon={Upload} loading={saving === slot.key} variant="secondary" className="w-full" disabled={vault.offline || !selectedFile} onClick={() => void upload(selectedFile, slot.title, slot.key, slot.key)}>
-                  {saving === slot.key ? "Importation…" : existing ? "Remplacer le billet" : "Importer le billet"}
+                  {saving === slot.key ? "Ajout en cours…" : existing ? "Remplacer le billet" : "Ajouter le billet"}
                 </Button>
               </BoardingPass>
             );
@@ -132,7 +132,7 @@ export default function VaultManager() {
         <Card as="form" onSubmit={(event) => { event.preventDefault(); void upload(freeFile, title, null, "free"); }} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <Input label="Nom du document" required maxLength={120} value={title} disabled={vault.offline} onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Réservation du logement" />
           <DocumentFilePicker selectedFile={freeFile} disabled={vault.offline || saving === "free"} onFile={setFreeFile} />
-          <Button type="submit" icon={Upload} loading={saving === "free"} disabled={vault.offline || !freeFile}>{saving === "free" ? "Importation…" : "Importer"}</Button>
+          <Button type="submit" icon={Upload} loading={saving === "free"} disabled={vault.offline || !freeFile}>{saving === "free" ? "Ajout en cours…" : "Ajouter"}</Button>
         </Card>
       </section>
 

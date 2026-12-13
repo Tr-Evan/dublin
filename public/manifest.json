@@ -2,7 +2,7 @@
   "id": "/",
   "name": "HeyHans — Concierge de Voyage",
   "short_name": "HeyHans",
-  "description": "Planifiez vos itinéraires, partagez vos moments en direct avec vos proches, gérez votre budget à plusieurs et gardez tous vos billets à portée de main. Sans prise de tête.",
+  "description": "Organisez votre voyage à plusieurs : itinéraire autour de votre hôtel, carnet partagé avec vos proches, budget du groupe et billets à portée de main.",
   "lang": "fr",
   "start_url": "/",
   "scope": "/",

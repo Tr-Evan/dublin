@@ -26,7 +26,7 @@ export default function DocumentFilePicker({ selectedFile, onFile, disabled = fa
         size: file.size,
         error: getErrorMessage(validationError),
       });
-      setError("Format non supporté ou fichier trop lourd. Choisissez une image JPEG, PNG ou WebP de 15 Mo maximum.");
+      setError("Ce fichier ne convient pas. Choisissez une photo ou une capture d'écran de 15 Mo maximum.");
       onFile(null);
     }
   }
@@ -45,7 +45,7 @@ export default function DocumentFilePicker({ selectedFile, onFile, disabled = fa
       >
         <Upload size={compact ? 16 : 20} className="text-mint" />
         <span className="max-w-full truncate text-xs font-medium text-slate-200">{selectedFile?.name ?? "Déposez un fichier ici ou appuyez pour le choisir"}</span>
-        {!compact && <span className="text-[11px] text-muted">{selectedFile ? `${(selectedFile.size / 1024 / 1024).toFixed(1)} Mo` : "Image JPEG, PNG ou WebP · 15 Mo max"}</span>}
+        {!compact && <span className="text-[11px] text-muted">{selectedFile ? `${(selectedFile.size / 1024 / 1024).toFixed(1)} Mo` : "Photo ou capture d'écran · 15 Mo max"}</span>}
         {!compact && <span className="text-[11px] text-mint/80">Astuce : Faites une capture d'écran de vos billets PDF.</span>}
         <input
           className="sr-only"

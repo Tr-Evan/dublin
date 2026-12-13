@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { BedDouble, BookHeart, ChevronRight, Compass, FileLock2, ListChecks, LoaderCircle, LogIn, LogOut, Pencil, QrCode, Trash2, UserPlus, UserRound, Users, Wallet } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BedDouble, BookHeart, ChevronRight, Compass, FileLock2, ListChecks, LoaderCircle, LogIn, Pencil, QrCode, Trash2, UserPlus, Users, Wallet } from "lucide-react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useAdminAuth } from "../auth/AdminAuth";
 import VerifyEmailNotice from "../components/auth/VerifyEmailNotice";
@@ -14,7 +14,6 @@ import SectionHeading from "../components/ui/SectionHeading";
 import Tabs from "../components/ui/Tabs";
 import { useToast } from "../components/ui/Toast";
 import { useTrip } from "../contexts/TripContext";
-import useSignOut from "../hooks/useSignOut";
 import { hasSupabaseConfig, supabase } from "../services/supabaseClient";
 import { deleteTrip as deleteTripRecord } from "../services/tripService";
 import getAuthErrorMessage, { EMAIL_TAKEN_MESSAGE, MIN_PASSWORD_LENGTH, isEmailNotConfirmed } from "../utils/getAuthErrorMessage";
@@ -102,32 +101,6 @@ function AuthForm({ mode, onModeChange, onSignIn, authError }) {
   );
 }
 
-function Account() {
-  const { session } = useAdminAuth();
-  const signOut = useSignOut();
-  const [error, setError] = useState("");
-
-  async function logOut() {
-    setError("");
-    try {
-      await signOut();
-    } catch (signOutError) {
-      setError(`Impossible de fermer la session : ${getErrorMessage(signOutError)}`);
-    }
-  }
-
-  return (
-    <Card padding="lg" className="space-y-4">
-      <div><h2 className="text-lg font-semibold text-fg">Votre compte</h2><p className="mt-1 break-all text-sm text-muted">Connecté avec {session.user.email}</p></div>
-      {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button as={Link} to="/account" icon={UserRound} iconPosition="start">Gérer mon compte</Button>
-        <Button type="button" variant="secondary" icon={LogOut} onClick={() => void logOut()}>Se déconnecter</Button>
-      </div>
-    </Card>
-  );
-}
-
 function ShortcutLink({ to, icon: Icon, title, description }) {
   return (
     <Card as={Link} to={to} interactive padding="none" className="flex items-center gap-3 p-4">
@@ -143,7 +116,12 @@ function TripSettings({ tripContext }) {
   const navigate = useNavigate();
   const { toast } = useToast();
   // `false` ou l'index de l'étape du formulaire à ouvrir (0 : destination, 1 : hébergement).
-  const [editingTrip, setEditingTrip] = useState(false);
+  // `?edit=accommodation` (carte « hôtel » de l'accueil) ouvre directement l'étape hébergement.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [editingTrip, setEditingTrip] = useState(() => (searchParams.get("edit") === "accommodation" ? 1 : false));
+  useEffect(() => {
+    if (searchParams.has("edit")) setSearchParams({}, { replace: true });
+  }, []);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
 
@@ -174,16 +152,13 @@ function TripSettings({ tripContext }) {
 
       <TripPlanStatus />
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card padding="lg" className="space-y-4">
-          <div><h2 className="text-lg font-semibold text-fg">Informations et apparence</h2><p className="mt-1 text-sm leading-6 text-muted">Destination, dates, hébergement, voyageurs, mobilité, couleur et thème.</p></div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" icon={Pencil} disabled={deleting} onClick={() => setEditingTrip(0)}>Modifier le voyage</Button>
-            <Button type="button" variant="secondary" icon={BedDouble} disabled={deleting} onClick={() => setEditingTrip(1)}>{trip.hasAccommodation ? "Hébergement" : "Ajouter l'hébergement"}</Button>
-          </div>
-        </Card>
-        <Account />
-      </div>
+      <Card padding="lg" className="space-y-4">
+        <div><h2 className="text-lg font-semibold text-fg">Informations et apparence</h2><p className="mt-1 text-sm leading-6 text-muted">Destination, dates, hébergement, voyageurs, mobilité, couleur et thème.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" icon={Pencil} disabled={deleting} onClick={() => setEditingTrip(0)}>Modifier le voyage</Button>
+          <Button type="button" variant="secondary" icon={BedDouble} disabled={deleting} onClick={() => setEditingTrip(1)}>{trip.hasAccommodation ? "Hébergement" : "Ajouter l'hébergement"}</Button>
+        </div>
+      </Card>
 
       <section aria-labelledby="content-title">
         <h2 id="content-title" className="text-lg font-semibold text-fg">Gérer le contenu</h2>
@@ -203,7 +178,7 @@ function TripSettings({ tripContext }) {
         <Button type="button" variant="danger" icon={Trash2} loading={deleting} onClick={() => void removeTrip()}>{deleting ? "Suppression…" : "Supprimer le voyage"}</Button>
       </Card>
 
-      {editingTrip !== false && <CreateTripModal trip={trip} initialStep={editingTrip} onClose={() => setEditingTrip(false)} onUpdated={saveTripChanges} />}
+      {editingTrip !== false && <CreateTripModal trip={editingTrip === 1 ? { ...trip, hasAccommodation: true } : trip} initialStep={editingTrip} onClose={() => setEditingTrip(false)} onUpdated={saveTripChanges} />}
     </div>
   );
 }
@@ -221,9 +196,8 @@ export default function Admin() {
   if (mode === "signup" && !tripContext) return <Navigate to="/" replace />;
   if (!tripContext) {
     return (
-      <div className="mx-auto max-w-xl space-y-4">
+      <div className="mx-auto max-w-xl">
         <Card padding="lg" className="space-y-3"><h1 className="text-2xl font-semibold text-fg">Vous êtes connecté</h1><p className="text-sm leading-6 text-muted">Les paramètres d'un voyage s'ouvrent depuis ce voyage.</p><Button as={Link} to="/">Voir mes voyages</Button></Card>
-        <Account />
       </div>
     );
   }

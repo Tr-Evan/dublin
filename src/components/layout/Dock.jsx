@@ -1,14 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ChevronRight, Grid2x2, LogOut, Repeat, UserRound } from "lucide-react";
-import { useAdminAuth } from "../../auth/AdminAuth";
+import { ChevronRight, Grid2x2 } from "lucide-react";
 import { useTrip } from "../../contexts/TripContext";
-import useSignOut from "../../hooks/useSignOut";
-import getErrorMessage from "../../utils/getErrorMessage";
 import Modal from "../ui/Modal";
 import cn from "../ui/cn";
-import { useToast } from "../ui/Toast";
 import { getTripDestinations } from "./destinations";
 
 const itemClass = "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-3xl px-1 text-[11px] font-semibold leading-none transition-colors sm:min-w-[5.5rem] sm:flex-none";
@@ -44,12 +40,9 @@ function MoreRow({ icon: Icon, title, description, active }) {
 }
 
 /** Barre flottante d'un voyage : destinations principales + menu « Plus ». */
-export default function Dock({ onSwitchTrip }) {
+export default function Dock() {
   const { tripId, role } = useTrip();
   const { pathname } = useLocation();
-  const { session } = useAdminAuth();
-  const signOut = useSignOut();
-  const { toast } = useToast();
   const indicatorId = useId();
   const [moreOpen, setMoreOpen] = useState(false);
   const destinations = getTripDestinations(tripId, role);
@@ -58,15 +51,6 @@ export default function Dock({ onSwitchTrip }) {
   const moreActive = more.some((destination) => destination.isActive(pathname));
 
   useEffect(() => setMoreOpen(false), [pathname]);
-
-  async function logOut() {
-    setMoreOpen(false);
-    try {
-      await signOut();
-    } catch (signOutError) {
-      toast(`Impossible de fermer la session : ${getErrorMessage(signOutError)}`, { tone: "error" });
-    }
-  }
 
   return (
     <>
@@ -96,17 +80,6 @@ export default function Dock({ onSwitchTrip }) {
             </li>
           ))}
         </ul>
-        <div className="-mx-2 mt-3 space-y-1 border-t border-line pt-3">
-          <button type="button" className={rowClass} onClick={() => { setMoreOpen(false); onSwitchTrip(); }}>
-            <MoreRow icon={Repeat} title="Changer de voyage" />
-          </button>
-          {session && <Link to="/account" onClick={() => setMoreOpen(false)} className={rowClass}>
-            <MoreRow icon={UserRound} title="Mon compte" description="Photo, e-mail, mot de passe, affichage" />
-          </Link>}
-          {session && <button type="button" className={rowClass} onClick={() => void logOut()}>
-            <MoreRow icon={LogOut} title="Se déconnecter" description={session.user.email} />
-          </button>}
-        </div>
       </Modal>
     </>
   );

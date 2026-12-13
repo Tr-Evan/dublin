@@ -17,8 +17,8 @@ import { supabase } from "../../services/supabaseClient";
 import getErrorMessage from "../../utils/getErrorMessage";
 
 const inviteRoles = [
-  { role: "traveler", title: "Co-voyageur", description: "Peut consulter et contribuer au voyage.", icon: Share2 },
-  { role: "relative", title: "Proche / observateur", description: "Peut consulter le voyage en lecture seule.", icon: Users },
+  { role: "traveler", title: "Co-voyageur", description: "Participe au voyage avec vous.", icon: Share2 },
+  { role: "relative", title: "Proche", description: "Suit le voyage sans rien pouvoir modifier.", icon: Users },
 ];
 
 function downloadQrCode(container, filename) {
@@ -92,12 +92,13 @@ export default function ShareTrip() {
   const requestId = useRef(0);
 
   const loadInvitations = useCallback(async () => {
-    if (!supabase) throw new Error("Configurez Supabase pour consulter les invitations.");
+    if (!supabase) throw new Error("Les invitations sont momentanément indisponibles.");
     if (!tripId) throw new Error("Aucun voyage n'est sélectionné.");
-    if (role !== "admin") throw new Error("Seuls les administrateurs peuvent consulter les invitations.");
+    if (role !== "admin") throw new Error("Seul l'organisateur du séjour peut consulter les invitations.");
     const { data, error: loadError } = await supabase.rpc("list_trip_invitations", { p_trip_id: tripId });
     if (loadError?.code === "PGRST202" || loadError?.status === 404) {
-      throw new Error("La fonction list_trip_invitations manque sur Supabase. Exécutez supabase/repair_share_trip_rpc.sql dans le SQL Editor.");
+      console.warn("Fonction list_trip_invitations absente : exécuter supabase/repair_share_trip_rpc.sql.", loadError);
+      throw new Error("Les invitations ne sont pas encore disponibles. Signalez-le à la personne qui gère HeyHans.");
     }
     if (loadError) throw new Error(getErrorMessage(loadError));
     return Array.isArray(data) ? data : [];
@@ -127,7 +128,7 @@ export default function ShareTrip() {
 
   async function generateInvitations() {
     if (!supabase) {
-      setError("Configurez Supabase pour créer des invitations.");
+      setError("Les invitations sont momentanément indisponibles. Réessayez un peu plus tard.");
       return;
     }
     setBusy(true);
@@ -135,18 +136,18 @@ export default function ShareTrip() {
     const nextInvitations = { ...invitations };
     const failures = [];
     try {
-      for (const { role: inviteRole } of inviteRoles) {
+      for (const { role: inviteRole, title: inviteTitle } of inviteRoles) {
         const { data, error: inviteError } = await supabase.rpc("create_trip_invitation", {
           p_trip_id: tripId,
           p_role: inviteRole,
         });
         if (inviteError) {
-          failures.push(`${inviteRole} : ${getErrorMessage(inviteError)}`);
+          failures.push(`${inviteTitle} : ${getErrorMessage(inviteError)}`);
           continue;
         }
         const invitation = Array.isArray(data) ? data[0] : data;
         if (!invitation?.id || !invitation?.token) {
-          failures.push(`${inviteRole} : Supabase n'a pas retourné de token.`);
+          failures.push(`${inviteTitle} : le lien n'a pas pu être créé.`);
           continue;
         }
         nextInvitations[inviteRole] = {
@@ -188,7 +189,7 @@ export default function ShareTrip() {
         return next;
       });
     } catch (revokeError) {
-      setError(`Impossible de révoquer cette invitation. ${getErrorMessage(revokeError)}`);
+      setError(`Impossible de désactiver cette invitation. ${getErrorMessage(revokeError)}`);
     } finally {
       setRevokingId("");
     }
@@ -214,7 +215,7 @@ export default function ShareTrip() {
   }
 
   if (role !== "admin") {
-    return <p role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">Seuls les administrateurs du voyage peuvent créer des invitations.</p>;
+    return <p role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">Seul l'organisateur du séjour peut créer des invitations.</p>;
   }
 
   const canShare = typeof navigator.share === "function";
@@ -222,11 +223,11 @@ export default function ShareTrip() {
   return (
     <div className="mx-auto max-w-4xl space-y-8">
       <PageHeader
-        eyebrow="Invitations & QR codes"
+        eyebrow="Liens d'invitation privés"
         icon={QrCode}
-        title="Inviter des participants"
-        description={`Un lien différent selon le niveau d’accès à « ${trip.title} ».`}
-        actions={<Button icon={UserPlus} iconPosition="start" loading={busy} onClick={() => void generateInvitations()}>{busy ? "Création des liens…" : invitations.traveler || invitations.relative ? "Générer de nouveaux liens" : "Générer les deux invitations"}</Button>}
+        title="Inviter vos compagnons de voyage"
+        description={`Un lien pour les voyageurs, un autre pour les proches de « ${trip.title} ».`}
+        actions={<Button icon={UserPlus} iconPosition="start" loading={busy} onClick={() => void generateInvitations()}>{busy ? "Création des liens…" : invitations.traveler || invitations.relative ? "Créer de nouveaux liens" : "Créer les deux invitations"}</Button>}
       />
 
       {error && <Alert tone="error">{error}</Alert>}
@@ -259,7 +260,7 @@ export default function ShareTrip() {
               ) : (
                 <div className="mt-5 grid flex-1 place-items-center rounded-3xl border border-dashed border-line-strong p-8 text-center text-sm text-muted">
                   <QrCode size={32} aria-hidden="true" className="mb-3 text-primary" />
-                  Le QR code apparaîtra ici après génération.
+                  Le QR code apparaîtra ici dès que les liens seront créés.
                 </div>
               )}
             </Card>
@@ -267,11 +268,11 @@ export default function ShareTrip() {
         })}
       </section>
 
-      <Alert icon={Share2}>Chaque lien contient un token unique, valable 30 jours. L’invité doit se connecter ou créer un compte si l’inscription Auth est activée. Si l’utilisateur est déjà membre, son rôle existant est conservé. Le token n’est jamais stocké en clair : les liens générés ne peuvent plus être affichés après rechargement, mais peuvent être révoqués ci-dessous.</Alert>
+      <Alert icon={Share2}>Chaque lien d’invitation privé est valable 30 jours. La personne invitée se connecte ou crée son compte ; si elle fait déjà partie du voyage, son rôle ne change pas. Par sécurité, un lien ne peut plus être affiché une fois la page quittée, mais vous pouvez le désactiver ci-dessous.</Alert>
 
       <section aria-labelledby="active-title">
         <h2 id="active-title" className="text-xl font-semibold text-fg">Invitations actives</h2>
-        <p className="mt-1 text-sm leading-6 text-muted">Les liens expirés ou révoqués ne sont pas listés. Révoquer un lien empêche toute nouvelle adhésion avec ce token.</p>
+        <p className="mt-1 text-sm leading-6 text-muted">Les liens expirés ou désactivés n’apparaissent pas. Désactiver un lien empêche toute nouvelle personne de rejoindre le voyage avec lui.</p>
         {loadingInvitations ? <LoadingState label="Chargement des invitations…" className="mt-4"><Skeleton className="h-16 rounded-2xl" /></LoadingState>
           : activeInvitations.length ? <Card as="ul" padding="none" className="mt-4 divide-y divide-line">
             {activeInvitations.map((invitation) => {
@@ -280,9 +281,9 @@ export default function ShareTrip() {
               return <li key={invitation.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-fg">{label}</p>
-                  <p className="mt-1 text-xs text-muted">Expire le {new Date(invitation.expires_at).toLocaleDateString("fr-FR")} · {generated ? "QR code affiché ci-dessus" : "le lien secret n’est plus disponible sur cet appareil"}</p>
+                  <p className="mt-1 text-xs text-muted">Expire le {new Date(invitation.expires_at).toLocaleDateString("fr-FR")} · {generated ? "QR code affiché ci-dessus" : "ce lien ne peut plus être affiché"}</p>
                 </div>
-                <Button type="button" size="sm" variant="secondary" icon={Trash2} iconPosition="start" loading={revokingId === invitation.id} disabled={Boolean(revokingId) || busy} onClick={() => void revokeInvitation(invitation)}>{revokingId === invitation.id ? "Révocation…" : "Révoquer"}</Button>
+                <Button type="button" size="sm" variant="secondary" icon={Trash2} iconPosition="start" loading={revokingId === invitation.id} disabled={Boolean(revokingId) || busy} onClick={() => void revokeInvitation(invitation)}>{revokingId === invitation.id ? "Désactivation…" : "Désactiver"}</Button>
               </li>;
             })}
           </Card>

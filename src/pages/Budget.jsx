@@ -136,7 +136,7 @@ export default function Budget() {
       setDataTripId(tripId);
       const latestSettlement = getSettlement(latestExpenses, latestMembers);
       if (!latestSettlement.amount || latestSettlement.debtor !== currentUserId || !latestSettlement.creditor) {
-        setError("La balance a changé. Elle vient d'être actualisée; vérifiez-la avant de rembourser.");
+        setError("Les comptes ont changé entre-temps. Ils viennent d'être mis à jour : vérifiez le montant avant de rembourser.");
         return;
       }
       await addExpense({
@@ -171,9 +171,9 @@ export default function Budget() {
   if (!canReadBudget) {
     return (
       <Card as="section" padding="lg" className="mx-auto max-w-2xl">
-        <Badge tone="neutral" icon={Wallet}>Accès restreint</Badge>
+        <Badge tone="neutral" icon={Wallet}>Réservé aux voyageurs</Badge>
         <h1 className="mt-4 text-2xl font-semibold text-fg">Budget privé</h1>
-        <p className="mt-2 text-sm leading-6 text-muted">Les dépenses et remboursements sont réservés aux administrateurs et co-voyageurs authentifiés du voyage.</p>
+        <p className="mt-2 text-sm leading-6 text-muted">Les dépenses et les remboursements sont réservés à l'organisateur et aux voyageurs.</p>
       </Card>
     );
   }

@@ -12,7 +12,7 @@ import { supabase } from "../services/supabaseClient";
 
 const spaces = [
   { key: "journal", path: "family", icon: BookHeart, title: "Journal de bord", description: "Récits et photos, jour après jour" },
-  { key: "map", path: "map", icon: Radio, title: "Carte & Position en direct", description: "Le suivi GPS des voyageurs" },
+  { key: "map", path: "map", icon: Radio, title: "Carte & Position en direct", description: "Où sont les voyageurs en ce moment" },
 ];
 
 // `/family` ouvre le journal, `/map` la position : chaque sous-espace garde son adresse.
@@ -25,7 +25,7 @@ export default function Family() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
-      <PageHeader eyebrow={trip.title} icon={BookHeart} title="Carnet & Proches" description={`Ce que ${trip.destination} vous raconte, et où en sont les voyageurs.`}>
+      <PageHeader eyebrow={trip.title} icon={BookHeart} title="Carnet partagé & Proches" description={`Ce que ${trip.destination} vous raconte, et où en sont les voyageurs.`}>
         <nav aria-label="Sous-espaces du carnet" className="mt-6 grid gap-3 sm:grid-cols-2">
           {spaces.map(({ key, path, icon: Icon, title, description }) => {
             const active = key === space;
@@ -34,7 +34,7 @@ export default function Family() {
                 <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-2xl", active ? "bg-primary text-primary-foreground" : "bg-primary-soft text-primary")}><Icon size={19} aria-hidden="true" /></span>
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold text-fg">{title}</span>
-                  <span className="mt-0.5 block text-xs text-muted">{key === "map" && sharingHere ? "Votre suivi GPS est en cours" : description}</span>
+                  <span className="mt-0.5 block text-xs text-muted">{key === "map" && sharingHere ? "Vous partagez votre position" : description}</span>
                 </span>
               </Link>
             );
@@ -42,7 +42,7 @@ export default function Family() {
         </nav>
       </PageHeader>
 
-      {!supabase && <Alert tone="warning">Le carnet se mettra à jour dès que Supabase sera configuré.</Alert>}
+      {!supabase && <Alert tone="warning">Le carnet est momentanément indisponible. Réessayez un peu plus tard.</Alert>}
 
       {space === "journal" ? <Journal /> : (
         <section aria-label="Carte & Position en direct" className="space-y-6">
@@ -51,9 +51,9 @@ export default function Family() {
             <p className="mt-2 text-sm text-muted">Le partage est désactivé par défaut : chaque voyageur choisit de l'activer.</p>
           </div>
           <Alert icon={LockKeyhole}>
-            <strong className="font-semibold text-fg">Confidentialité.</strong> Les positions sont arrondies à environ 100 m et réservées aux membres connectés du voyage, proches invités compris. « En direct » signifie une mise à jour de moins de 5 minutes ; au-delà, c'est la dernière position connue.
+            <strong className="font-semibold text-fg">Confidentialité.</strong> Les positions sont arrondies à environ 100 m et visibles uniquement par les membres du voyage, proches invités compris. « En direct » signifie une mise à jour de moins de 5 minutes ; au-delà, c'est la dernière position connue.
           </Alert>
-          {role === "relative" && <Alert icon={Eye}>Vous suivez le voyage en lecture seule : votre position n'est jamais demandée ni publiée.</Alert>}
+          {role === "relative" && <Alert icon={Eye}>Vous suivez le voyage en tant que proche : votre position n'est jamais demandée ni partagée.</Alert>}
           <LocationSharingControl />
           <FamilyMap />
         </section>

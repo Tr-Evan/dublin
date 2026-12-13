@@ -7,13 +7,15 @@ import ChecklistTile from "../components/home/dashboard/ChecklistTile";
 import CountdownTile from "../components/home/dashboard/CountdownTile";
 import CustomizeDrawer from "../components/home/dashboard/CustomizeDrawer";
 import HeroTile from "../components/home/dashboard/HeroTile";
+import HotelTile from "../components/home/dashboard/HotelTile";
 import InstallCard from "../components/home/dashboard/InstallCard";
 import MemoryTile from "../components/home/dashboard/MemoryTile";
 import ProgrammeTile from "../components/home/dashboard/ProgrammeTile";
 import RecommendationsTile from "../components/home/dashboard/RecommendationsTile";
 import TripPlanStatus from "../components/trips/TripPlanGenerator";
-import { fillRows, WIDGET_IDS, WIDGETS } from "../components/home/dashboard/widgets";
+import { fillRows, layoutLargeGrid, WIDGET_IDS, WIDGETS } from "../components/home/dashboard/widgets";
 import Button from "../components/ui/Button";
+import cn from "../components/ui/cn";
 import EmptyState from "../components/ui/EmptyState";
 import WeatherWidget from "../components/weather/WeatherWidget";
 import { useTrip } from "../contexts/TripContext";
@@ -44,7 +46,10 @@ export default function Home() {
     .filter((widget) => widget.visible(role));
   const shown = available.filter((widget) => !layout.hidden.includes(widget.id));
   const mediumSpans = fillRows(shown, "md", 2);
-  const largeSpans = fillRows(shown, "lg", 6);
+  const large = layoutLargeGrid(shown);
+  const hasHotel = trip.hasAccommodation && Boolean(trip.accommodationName || trip.accommodationAddress);
+  // Sans hébergement, seul l'organisateur peut en ajouter un : les autres ont le Hero en pleine largeur.
+  const showHotel = hasHotel || role === "admin";
 
   const renderWidget = {
     countdown: () => <CountdownTile trip={trip} timeZone={weather.weather?.timezone} memoryCount={memory.count} visitedCount={programme.schedule.filter((activity) => activity.visited).length} />,
@@ -53,12 +58,21 @@ export default function Home() {
     checklist: () => <ChecklistTile tripId={tripId} items={checklist.items} loading={checklist.loading} error={checklist.error} />,
     budget: () => <BudgetTile tripId={tripId} userId={userId} />,
     memory: () => <MemoryTile tripId={tripId} update={memory.update} loading={memory.loading} error={memory.error} />,
-    recommendations: () => <RecommendationsTile trip={trip} role={role} />,
+    recommendations: () => <RecommendationsTile trip={trip} />,
   };
 
   return (
     <div className="space-y-4 pb-6">
-      <HeroTile trip={trip} role={role} status={status} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-6">
+        <div className={cn("min-w-0", showHotel ? "lg:col-span-4" : "lg:col-span-6")}>
+          <HeroTile trip={trip} role={role} status={status} />
+        </div>
+        {showHotel && (
+          <div className="min-w-0 lg:col-span-2">
+            <HotelTile trip={trip} hasHotel={hasHotel} />
+          </div>
+        )}
+      </div>
       <TripPlanStatus />
 
       <div className="flex justify-end">
@@ -74,8 +88,8 @@ export default function Home() {
               key={widget.id}
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              className="min-w-0 md:[grid-column:span_var(--span-md)] lg:[grid-column:span_var(--span-lg)]"
-              style={{ "--span-md": mediumSpans[widget.id], "--span-lg": largeSpans[widget.id] }}
+              className={cn("min-w-0 md:[grid-column:span_var(--span-md)] lg:[grid-column:span_var(--span-lg)]", large.tall.has(widget.id) && "lg:row-span-2")}
+              style={{ "--span-md": mediumSpans[widget.id], "--span-lg": large.spans[widget.id] }}
             >
               {renderWidget[widget.id]()}
             </motion.div>

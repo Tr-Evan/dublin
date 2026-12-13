@@ -78,7 +78,7 @@ export default function Checklist() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
-      <PageHeader eyebrow="Avant le départ" icon={ListChecks} title="Checklist départ" description="Les essentiels à acheter et à emporter, synchronisés entre les appareils connectés.">
+      <PageHeader eyebrow="Avant le départ" icon={ListChecks} title="Liste de départ" description="Les essentiels à acheter et à emporter, dans une liste partagée entre voyageurs.">
         <div className="mt-6 flex items-center gap-4">
           <div role="progressbar" aria-label="Préparatifs terminés" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="h-2.5 flex-1 overflow-hidden rounded-full bg-line-strong">
             <motion.div className="h-full rounded-full bg-primary" initial={false} animate={{ width: `${progress}%` }} />
@@ -87,7 +87,7 @@ export default function Checklist() {
         </div>
       </PageHeader>
 
-      {!supabase && <Alert tone="warning">Configurez Supabase pour synchroniser cette liste entre les appareils connectés.</Alert>}
+      {!supabase && <Alert tone="warning">La liste est momentanément indisponible. Réessayez un peu plus tard.</Alert>}
       {(error || loadError) && <Alert tone="error">{error || loadError}</Alert>}
 
       {canWrite && (
@@ -125,7 +125,7 @@ export default function Checklist() {
         </section>
       ))}
 
-      {session && <Button type="button" size="sm" variant="ghost" icon={RefreshCw} iconPosition="start" onClick={() => void refresh()}>Actualiser la checklist</Button>}
+      {session && <Button type="button" size="sm" variant="ghost" icon={RefreshCw} iconPosition="start" onClick={() => void refresh()}>Actualiser la liste</Button>}
     </div>
   );
 }

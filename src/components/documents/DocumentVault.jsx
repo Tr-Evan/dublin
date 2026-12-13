@@ -18,9 +18,9 @@ export default function DocumentVault() {
   if (role === "relative") {
     return (
       <Card as="section" padding="lg" className="mx-auto max-w-2xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Accès restreint</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Réservé aux voyageurs</p>
         <h1 className="mt-3 text-2xl font-semibold text-fg">Coffre-fort privé</h1>
-        <p className="mt-2 text-sm leading-6 text-muted">Les documents de voyage peuvent contenir des informations personnelles. Ils sont réservés aux administrateurs et co-voyageurs authentifiés.</p>
+        <p className="mt-2 text-sm leading-6 text-muted">Les documents de voyage peuvent contenir des informations personnelles. Ils sont réservés à l'organisateur et aux voyageurs.</p>
       </Card>
     );
   }
@@ -75,11 +75,11 @@ function MemberDocumentVault() {
     <div className="space-y-8">
       <Alert tone={allSaved ? "success" : "warning"} icon={allSaved ? CheckCircle2 : CloudOff}>
         {allSaved
-          ? "Les billets de votre compte sont enregistrés sur cet appareil pour un accès hors ligne."
-          : `${vault.cachedTicketCount} billet${vault.cachedTicketCount === 1 ? "" : "s"} sur ${total} enregistré${vault.cachedTicketCount === 1 ? "" : "s"} hors ligne. Enregistrez chaque billet avant d'activer le mode avion.`}
+          ? "Vos billets sont enregistrés sur cet appareil. Pour le mode avion, téléchargez-en aussi une copie dans vos fichiers."
+          : `${vault.cachedTicketCount} billet${vault.cachedTicketCount === 1 ? "" : "s"} sur ${total} enregistré${vault.cachedTicketCount === 1 ? "" : "s"} sur cet appareil. Enregistrez chaque billet avant d'activer le mode avion.`}
       </Alert>
-      {vault.offline && <Alert tone="warning" icon={WifiOff}>Hors connexion : seuls les fichiers déjà enregistrés sur cet appareil sont disponibles.</Alert>}
-      {vault.offlineWarning && <Alert tone="warning">{vault.offlineWarning} Conservez aussi une copie dans les fichiers sécurisés de l’appareil.</Alert>}
+      {vault.offline && <Alert tone="warning" icon={WifiOff}>Pas de réseau pour l'instant : seuls les documents déjà enregistrés sur cet appareil s'affichent.</Alert>}
+      {vault.offlineWarning && <Alert tone="warning">{vault.offlineWarning} Gardez aussi une copie dans les fichiers ou les photos de votre téléphone.</Alert>}
       {vault.error && <Alert tone="error">{vault.error}</Alert>}
 
       <section aria-label="Mes billets" className="grid gap-4 md:grid-cols-2">
@@ -90,10 +90,10 @@ function MemberDocumentVault() {
             <BoardingPass key={slot.key} slot={slot} document={document} offline={offline}>
               {document ? (
                 <>
-                  {!isImage && <p className="text-xs text-amber-100">Ancien PDF : remplacez-le par une image.</p>}
+                  {!isImage && <p className="text-xs text-amber-100">Ce billet est un PDF : remplacez-le par une photo ou une capture d'écran.</p>}
                   <div className="flex flex-wrap gap-2">
                     {isImage && <Button type="button" icon={Eye} iconPosition="start" className="flex-1" disabled={vault.busy === document.id} onClick={() => void vault.handlePreview(document)}>Afficher</Button>}
-                    <Button type="button" variant="secondary" icon={CloudDownload} iconPosition="start" className="flex-1" loading={vault.busy === document.id} onClick={() => void vault.handleDownload(document)}>{offline ? "Retélécharger" : "Garder hors ligne"}</Button>
+                    <Button type="button" variant="secondary" icon={CloudDownload} iconPosition="start" className="flex-1" loading={vault.busy === document.id} onClick={() => void vault.handleDownload(document)}>{offline ? "Télécharger à nouveau" : "Garder une copie"}</Button>
                   </div>
                 </>
               ) : <p className="text-sm text-muted">Ajoutez ce billet depuis « Ajouter un document ».</p>}

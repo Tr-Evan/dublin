@@ -1,9 +1,30 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
-export default defineConfig({
+/**
+ * Remplit `%SITE_URL%` dans index.html (URL canonique, Open Graph, JSON-LD) : `VITE_SITE_URL` en priorité,
+ * sinon le domaine de production fourni par Vercel. Sans adresse connue, les lignes concernées sont retirées :
+ * une URL canonique erronée nuirait au référencement.
+ */
+function siteUrlPlugin(mode) {
+  const env = loadEnv(mode, process.cwd(), "");
+  const vercelHost = env.VERCEL_PROJECT_PRODUCTION_URL;
+  const siteUrl = (env.VITE_SITE_URL || (vercelHost ? `https://${vercelHost}` : "")).trim().replace(/\/+$/, "");
+  return {
+    name: "heyhans-site-url",
+    transformIndexHtml: {
+      order: "pre",
+      handler: (html) => siteUrl
+        ? html.replaceAll("%SITE_URL%", siteUrl)
+        : html.replace(/^.*%SITE_URL%.*\r?\n/gm, ""),
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
   plugins: [
+    siteUrlPlugin(mode),
     react(),
     VitePWA({
       registerType: "autoUpdate",
@@ -100,4 +121,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

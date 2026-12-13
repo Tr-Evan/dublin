@@ -7,7 +7,7 @@ const SUB_COLLECTIONS = ["visites", "food", "pubs"];
 
 /**
  * Parent logique de l'écran courant et fil d'Ariane.
- * `null` sur l'accueil (`/`), qui n'a pas de parent.
+ * `null` sur les accueils (`/` et aperçu du voyage), qui n'affichent pas de barre.
  */
 function resolveTrail(pathname, tripContext) {
   const path = pathname.replace(/\/+$/, "") || "/";
@@ -24,20 +24,21 @@ function resolveTrail(pathname, tripContext) {
   const base = `/trip/${tripId}`;
   const tripCrumb = { to: base, label: tripContext?.trip?.title || "Voyage" };
   const section = (match.params["*"] ?? "").split("/")[0];
-  if (!section) return { parent: home, trail: [home, { label: tripCrumb.label }] };
+  // Accueil du voyage : le Header porte déjà le retour vers « Mes voyages ».
+  if (!section) return null;
 
   const destinations = getTripDestinations(tripId, tripContext?.role);
   const current = destinations.find((destination) => destination.path === section);
   const sectionLabel = current?.title ?? current?.label ?? "Section";
   if (SUB_COLLECTIONS.includes(section)) {
     const explorer = { to: `${base}/explorer`, label: "Explorer" };
-    return { parent: explorer, trail: [home, tripCrumb, explorer, { label: sectionLabel }] };
+    return { parent: explorer, trail: [tripCrumb, explorer, { label: sectionLabel }] };
   }
-  return { parent: { to: base, label: "Aperçu du voyage" }, trail: [home, tripCrumb, { label: sectionLabel }] };
+  return { parent: { to: base, label: "Aperçu du voyage" }, trail: [tripCrumb, { label: sectionLabel }] };
 }
 
 /**
- * Barre « Retour » commune à tous les écrans (sauf l'accueil) :
+ * Barre « Retour » commune à tous les écrans (sauf les accueils) :
  * revient à la page précédente de l'application si elle existe (history.back),
  * sinon au parent logique (voyage, puis liste des voyages) — utile après un lien direct ou un rechargement.
  */

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import cn from "../../ui/cn";
 import BentoTile from "./BentoTile";
 
-const MAX_ITEMS = 4;
+const MAX_ITEMS = 5;
 
 const getPlace = (activity) => (Array.isArray(activity.places) ? activity.places[0] : activity.places);
 
@@ -51,9 +51,10 @@ export default function ProgrammeTile({ tripId, today, status, schedule, loading
           {activities.length > MAX_ITEMS && <p className="mt-2 text-xs text-muted">+ {activities.length - MAX_ITEMS} autre(s) étape(s)</p>}
         </>
       ) : !error && (
-        <p className="text-sm leading-6 text-muted">
-          Rien de planifié pour la suite. <Link to={to} className="font-semibold text-primary">Explorer les adresses</Link>
-        </p>
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong p-6 text-center">
+          <p className="text-sm leading-6 text-muted">Rien de planifié pour la suite.</p>
+          <Link to={to} className="text-sm font-semibold text-primary">Explorer les adresses</Link>
+        </div>
       )}
     </BentoTile>
   );

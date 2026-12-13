@@ -62,7 +62,7 @@ export default function PlaceAutocomplete({
 
   let status = "";
   if (expanded && !loading) {
-    if (searchError) status = searchError;
+    if (searchError) status = `${searchError} Vous pouvez saisir l'adresse à la main.`;
     else if (items.length) status = `${items.length} suggestion${items.length > 1 ? "s" : ""} disponible${items.length > 1 ? "s" : ""}.`;
     else status = emptyLabel;
   }

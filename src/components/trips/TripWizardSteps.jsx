@@ -236,7 +236,7 @@ function AutoPlanSwitch({ form, update, isEditing }) {
           {isEditing ? `Actualiser les suggestions si ${anchor} change` : `Suggérer des lieux autour de ${anchor}`}
         </span>
         <span className="mt-0.5 block text-xs leading-5 text-muted">
-          Restaurants, visites et sorties réels (OpenStreetMap), photos publiques, prix indicatifs et temps de trajet. Lancé à l'enregistrement, en arrière-plan.
+          Restaurants, visites et sorties avec photos, prix indicatifs et temps de trajet. La recherche démarre à l'enregistrement, sans vous faire attendre.
         </span>
       </span>
       <span aria-hidden="true" className={cn("relative h-6 w-11 shrink-0 rounded-full transition", form.autoPlan ? "bg-primary" : "bg-line-strong")}>

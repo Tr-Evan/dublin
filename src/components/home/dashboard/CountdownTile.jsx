@@ -20,11 +20,11 @@ function Countdown({ trip, now }) {
     ["Secondes", Math.floor(remaining / 1000) % 60],
   ];
   return (
-    <div role="timer" aria-label={`Départ dans ${parts[0][1]} jours, ${parts[1][1]} heures et ${parts[2][1]} minutes`}>
-      <div aria-hidden="true" className="grid grid-cols-4 divide-x divide-line">
+    <div role="timer" aria-label={`Départ dans ${parts[0][1]} jours, ${parts[1][1]} heures et ${parts[2][1]} minutes`} className="flex flex-1 flex-col">
+      <div aria-hidden="true" className="grid flex-1 auto-rows-fr grid-cols-2 gap-3 sm:grid-cols-4 md:grid-cols-2">
         {parts.map(([label, value]) => (
-          <div key={label} className="min-w-0 text-center">
-            <span className="block text-3xl font-semibold leading-none tabular-nums text-fg sm:text-4xl lg:text-5xl"><Digits value={value} /></span>
+          <div key={label} className="flex min-h-24 min-w-0 flex-col items-center justify-center rounded-2xl border border-line bg-elevated/70 px-2 py-4">
+            <span className="block text-4xl font-semibold leading-none tabular-nums text-fg lg:text-5xl"><Digits value={value} /></span>
             <span className="mt-3 block text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">{label}</span>
           </div>
         ))}

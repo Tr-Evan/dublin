@@ -228,7 +228,7 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
       return;
     }
     if (!supabase) {
-      setError("Configurez Supabase pour créer un voyage.");
+      setError("La création de voyage est momentanément indisponible. Réessayez un peu plus tard.");
       return;
     }
     setBusy(true);
