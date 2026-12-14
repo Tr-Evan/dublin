@@ -8,6 +8,7 @@ import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import { Input } from "../components/ui/Field";
+import InfoTip from "../components/ui/InfoTip";
 import PageHeader from "../components/ui/PageHeader";
 import Tabs from "../components/ui/Tabs";
 import { useToast } from "../components/ui/Toast";
@@ -19,15 +20,15 @@ import { getAccountTheme, getInterfacePreferences, setAccountTheme, setInterface
 import getAuthErrorMessage, { MIN_PASSWORD_LENGTH } from "../utils/getAuthErrorMessage";
 import getErrorMessage from "../utils/getErrorMessage";
 
-function Section({ icon: Icon, title, description, children }) {
+function Section({ icon: Icon, title, info, children }) {
   const titleId = useId();
   return (
     <Card as="section" padding="lg" aria-labelledby={titleId} className="space-y-5">
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary"><Icon size={18} aria-hidden="true" /></span>
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-1">
           <h2 id={titleId} className="text-lg font-semibold text-fg">{title}</h2>
-          {description && <p className="mt-1 text-sm leading-6 text-muted">{description}</p>}
+          {info && <InfoTip label={`À propos : ${title}`}>{info}</InfoTip>}
         </div>
       </div>
       {children}
@@ -76,7 +77,7 @@ function AvatarSection({ user, profile, avatarUrl, schemaReady }) {
   }
 
   return (
-    <Section icon={Camera} title="Photo de profil" description="Visible par vous et par les membres de vos voyages. Recadrée en carré, sans données de localisation.">
+    <Section icon={Camera} title="Photo de profil" info="Visible par vous et les membres de vos voyages. Recadrée en carré, sans données de localisation.">
       <div className="flex flex-wrap items-center gap-5">
         <div className="relative">
           <Avatar src={preview || avatarUrl} name={name} size="xl" />
@@ -102,7 +103,7 @@ function DisplayNameSection({ user, profile }) {
   const trimmed = value.replace(/\s+/g, " ").trim();
 
   return (
-    <Section icon={UserRound} title="Nom affiché" description="Utilisé dans le budget partagé, le carnet, la position en direct et la liste des membres.">
+    <Section icon={UserRound} title="Nom affiché" info="Utilisé dans le budget, le carnet, la position en direct et la liste des membres.">
       <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => { event.preventDefault(); void action.run(() => updateDisplayName(user.id, value), "Nom affiché enregistré."); }}>
         <Input label="Nom affiché" className="flex-1" autoComplete="nickname" maxLength={80} required value={value} onChange={(event) => { setValue(event.target.value); action.reset(); }} />
         <Button type="submit" icon={Save} iconPosition="start" loading={action.busy} disabled={!trimmed || trimmed === current}>Enregistrer</Button>
@@ -127,22 +128,17 @@ function EmailSection({ user }) {
       const { error } = await supabase.auth.updateUser({ email: next }, { emailRedirectTo: `${window.location.origin}/account` });
       if (error) throw new Error(getAuthErrorMessage(error));
       setEmail("");
-    }, `Un lien de confirmation a été envoyé à ${next}. Selon la configuration du projet, l'ancienne adresse doit aussi confirmer le changement.`);
+    }, `Lien de confirmation envoyé à ${next}. L'ancienne adresse devra peut-être aussi confirmer.`);
   }
 
   return (
-    <Section icon={Mail} title="Adresse e-mail" description="Sert à vous connecter et à recevoir les liens de sécurité.">
+    <Section icon={Mail} title="Adresse e-mail">
       <div className="flex flex-wrap items-center gap-2">
         <p className="break-all text-sm font-semibold text-fg">{user.email}</p>
         {verified
           ? <Badge tone="success" icon={BadgeCheck}>Vérifiée</Badge>
           : <Badge tone="amber">Non vérifiée</Badge>}
       </div>
-      <p className="text-xs text-muted">
-        {verified
-          ? `Adresse vérifiée le ${new Date(user.email_confirmed_at).toLocaleDateString("fr-FR", { dateStyle: "long" })}.`
-          : "Ouvrez le lien de confirmation reçu par e-mail, ou demandez-en un nouveau."}
-      </p>
       {pendingEmail && <Alert tone="info">Changement en attente vers <strong className="break-all">{pendingEmail}</strong> : cliquez sur le lien reçu pour le confirmer.</Alert>}
       {!verified && (
         <div className="space-y-2">
@@ -195,7 +191,7 @@ function PasswordSection({ user }) {
   }
 
   return (
-    <Section icon={KeyRound} title="Mot de passe" description={`Au moins ${MIN_PASSWORD_LENGTH} caractères. Les autres appareils restent connectés jusqu'à l'expiration de leur session.`}>
+    <Section icon={KeyRound} title="Mot de passe" info={`Au moins ${MIN_PASSWORD_LENGTH} caractères. Les autres appareils restent connectés jusqu'à l'expiration de leur session.`}>
       <form className="space-y-4" onSubmit={submit}>
         {/* Champ caché : aide les gestionnaires de mots de passe à associer le compte. */}
         <input type="email" autoComplete="username" value={user.email ?? ""} readOnly hidden />
@@ -224,7 +220,7 @@ function DisplaySection({ user, schemaReady }) {
   }
 
   return (
-    <Section icon={Palette} title="Affichage" description="Appliqué immédiatement. Dans un voyage, le thème choisi par l'organisateur reste prioritaire.">
+    <Section icon={Palette} title="Affichage" info="Appliqué immédiatement. Dans un voyage, le thème choisi par l'organisateur reste prioritaire.">
       <div className="space-y-2">
         <p className="text-xs font-medium text-slate-300">Thème hors voyage</p>
         <Tabs label="Thème hors voyage" value={theme} onChange={(value) => { setTheme(setAccountTheme(value)); save({ theme: value }); }} items={[{ value: "light", label: "Clair", icon: Sun }, { value: "dark", label: "Sombre", icon: Moon }, { value: "system", label: "Système", icon: Monitor }]} />
@@ -239,16 +235,16 @@ function DisplaySection({ user, schemaReady }) {
           <Tabs label="Arrondis" value={ui.radius} onChange={(value) => { setUi(setInterfacePreferences({ radius: value })); save({ radius: value }); }} items={[{ value: "sharp", label: "Nets" }, { value: "default", label: "Standard" }, { value: "round", label: "Doux" }]} />
         </div>
       </div>
-      {!schemaReady && <p className="text-xs text-muted">Préférences enregistrées sur cet appareil uniquement tant que la base n'est pas à jour.</p>}
+      {!schemaReady && <p className="text-xs text-muted">Enregistré sur cet appareil uniquement.</p>}
     </Section>
   );
 }
 
 const UPCOMING = [
-  { icon: Bell, title: "Notifications", text: "Rappels avant le départ et activité de vos voyages." },
-  { icon: Globe, title: "Langue et devise", text: "Langue de l'interface et devise par défaut du budget." },
-  { icon: Download, title: "Exporter mes données", text: "Archive de vos voyages, dépenses et carnets." },
-  { icon: UserX, title: "Supprimer mon compte", text: "Suppression définitive du compte et de ses données." },
+  { icon: Bell, title: "Notifications" },
+  { icon: Globe, title: "Langue et devise" },
+  { icon: Download, title: "Exporter mes données" },
+  { icon: UserX, title: "Supprimer mon compte" },
 ];
 
 export default function Account() {
@@ -265,7 +261,7 @@ export default function Account() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <PageHeader eyebrow="Mon compte" icon={UserRound} title="Profil et préférences" description="Votre photo, votre nom, vos identifiants et vos préférences d'affichage.">
+      <PageHeader eyebrow="Mon compte" icon={UserRound} title="Profil et préférences">
         <div className="mt-6 flex items-center gap-3">
           <Avatar src={avatarUrl} name={name} size="md" />
           <div className="min-w-0">
@@ -289,19 +285,19 @@ export default function Account() {
       <PasswordSection user={user} />
       <DisplaySection user={user} schemaReady={schemaReady} />
 
-      <Section icon={BadgeCheck} title="Bientôt disponible" description="Emplacements réservés aux prochaines options du compte.">
+      <Section icon={BadgeCheck} title="Bientôt disponible">
         <ul className="grid gap-3 sm:grid-cols-2">
-          {UPCOMING.map(({ icon: Icon, title, text }) => (
-            <li key={title} aria-disabled="true" className="flex items-start gap-3 rounded-2xl border border-dashed border-line p-4 opacity-75">
-              <Icon size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" />
-              <span className="min-w-0"><span className="block text-sm font-semibold text-fg">{title}</span><span className="mt-0.5 block text-xs leading-5 text-muted">{text}</span></span>
+          {UPCOMING.map(({ icon: Icon, title }) => (
+            <li key={title} aria-disabled="true" className="flex items-center gap-3 rounded-2xl border border-dashed border-line p-3 opacity-75">
+              <Icon size={17} aria-hidden="true" className="shrink-0 text-muted" />
+              <span className="min-w-0 text-sm font-semibold text-fg">{title}</span>
             </li>
           ))}
         </ul>
       </Section>
 
       <Card padding="lg" className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-lg font-semibold text-fg">Session</h2><p className="mt-1 text-sm text-muted">Déconnecte cet appareil.</p></div>
+        <h2 className="text-lg font-semibold text-fg">Session</h2>
         <Button type="button" variant="secondary" icon={LogOut} iconPosition="start" onClick={() => { setSignOutError(""); signOut().catch((signOutFailure) => setSignOutError(`Impossible de fermer la session : ${getErrorMessage(signOutFailure)}`)); }}>Se déconnecter</Button>
         {signOutError && <Alert tone="error" className="w-full">{signOutError}</Alert>}
       </Card>

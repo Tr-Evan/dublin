@@ -1,7 +1,7 @@
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { Link, matchPath, useLocation, useNavigate } from "react-router-dom";
 import { useTrip } from "../../contexts/TripContext";
-import { getTripDestinations } from "./destinations";
+import { RELATIVE_PATHS, getTripDestinations } from "./destinations";
 
 const SUB_COLLECTIONS = ["visites", "food", "pubs"];
 
@@ -26,6 +26,8 @@ function resolveTrail(pathname, tripContext) {
   const section = (match.params["*"] ?? "").split("/")[0];
   // Accueil du voyage : le Header porte déjà le retour vers « Mes voyages ».
   if (!section) return null;
+  // Proche : carnet et carte sont ses deux accueils (le dock passe de l'un à l'autre).
+  if (tripContext?.role === "relative" && RELATIVE_PATHS.includes(section)) return null;
 
   const destinations = getTripDestinations(tripId, tripContext?.role);
   const current = destinations.find((destination) => destination.path === section);

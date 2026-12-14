@@ -3,10 +3,8 @@ import { ArrowRight, CalendarClock, Compass, Globe2, Hand, MapPin, Plane, Plus, 
 import { Link } from "react-router-dom";
 import Button from "../ui/Button";
 import Card from "../ui/Card";
-import EmptyState from "../ui/EmptyState";
 import Skeleton, { LoadingState } from "../ui/Skeleton";
 import Tabs from "../ui/Tabs";
-import cn from "../ui/cn";
 import TripGlobe from "../globe/TripGlobe";
 import TripHubCard from "./TripHubCard";
 import useTripCoordinates from "../../hooks/useTripCoordinates";
@@ -39,7 +37,7 @@ function FeaturedTrip({ trip, today }) {
   const color = trip.primary_color || DEFAULT_PRIMARY_COLOR;
   const eyebrow = status === "current" ? "Vous y êtes" : status === "upcoming" ? "Prochain départ" : "Dernier souvenir";
   return (
-    <Card as={Link} to={`/trip/${trip.id}`} variant="hero" padding="lg" interactive className="theme-scope group flex flex-col" style={getTripThemeStyle(color, "light")}>
+    <Card as={Link} to={`/trip/${trip.id}`} variant="hero" padding="lg" interactive className="theme-scope group flex flex-col justify-center" style={getTripThemeStyle(color, "light")}>
       <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
         <CalendarClock size={14} aria-hidden="true" />{eyebrow}
       </p>
@@ -51,23 +49,6 @@ function FeaturedTrip({ trip, today }) {
         Ouvrir le carnet <ArrowRight size={16} aria-hidden="true" className="transition group-hover:translate-x-1" />
       </span>
     </Card>
-  );
-}
-
-function NewTripTile({ onCreate, className = "" }) {
-  return (
-    <button
-      type="button"
-      onClick={onCreate}
-      className={cn(
-        "group flex min-h-[9rem] flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-line-strong bg-surface/60 p-6 text-center transition duration-300 hover:border-primary-border hover:bg-primary-soft",
-        className,
-      )}
-    >
-      <span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-glow transition group-hover:scale-105"><Plus size={22} aria-hidden="true" /></span>
-      <span className="font-display text-lg font-semibold text-fg">Nouveau voyage</span>
-      <span className="text-xs text-muted">Destination, dates, couleur : c'est parti.</span>
-    </button>
   );
 }
 
@@ -140,9 +121,8 @@ export default function TripsHub({ trips, loading, error, onRetry, onCreate, dis
         <div>
           <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary"><Hand size={14} aria-hidden="true" />{displayName ? `Bonjour ${displayName}` : "Bonjour"}</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-fg sm:text-4xl">Vos voyages, d'un seul regard.</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">Survolez un voyage pour faire pivoter le globe vers sa destination, ou touchez un repère pour le retrouver.</p>
         </div>
-        <Button icon={Plus} iconPosition="start" onClick={onCreate} className="shadow-glow">Nouveau voyage</Button>
+        {onCreate && <Button icon={Plus} iconPosition="start" onClick={onCreate} className="shadow-glow">Nouveau voyage</Button>}
       </header>
 
       {error && (
@@ -187,7 +167,7 @@ export default function TripsHub({ trips, loading, error, onRetry, onCreate, dis
           )}
         </Card>
 
-        <div className="grid content-start gap-4">
+        <div className="grid gap-4">
           {loading && !trips.length ? (
             <LoadingState label="Chargement de vos voyages…" className="grid gap-4">
               <Skeleton className="h-60 rounded-3xl" />
@@ -199,27 +179,13 @@ export default function TripsHub({ trips, loading, error, onRetry, onCreate, dis
             <Card variant="hero" padding="lg">
               <span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary-soft text-primary"><Plane size={22} aria-hidden="true" /></span>
               <h2 className="mt-4 text-2xl font-semibold text-fg">Votre premier voyage vous attend.</h2>
-              <p className="mt-2 text-sm leading-6 text-muted">Créez-le en quelques secondes, ou demandez à l'organisateur de vous envoyer son lien d'invitation.</p>
+              <p className="mt-2 text-sm leading-6 text-muted">Créez-le, ou ouvrez un lien d'invitation.</p>
             </Card>
           )}
-          <div className="grid grid-cols-3 gap-3">
-            {[["current", counts.current], ["upcoming", counts.upcoming], ["past", counts.past]].map(([status, count]) => (
-              <button
-                key={status}
-                type="button"
-                onClick={() => setFilter(status)}
-                aria-pressed={filter === status}
-                className={cn("ui-card rounded-2xl p-3 text-left transition hover:border-primary-border", filter === status && "border-primary-border bg-primary-soft")}
-              >
-                <span className="block font-display text-2xl font-semibold text-fg">{count}</span>
-                <span className="text-xs text-muted">{TRIP_STATUS[status].label}</span>
-              </button>
-            ))}
-          </div>
-          <NewTripTile onCreate={onCreate} />
         </div>
       </div>
 
+      {(loading || sortedTrips.length > 0) && <>
       <div className="mb-4 mt-10 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold text-fg">Tous vos voyages</h2>
         <Tabs items={filterItems} value={filter} onChange={setFilter} label="Filtrer les voyages" className="w-full overflow-x-auto sm:w-auto" />
@@ -229,13 +195,6 @@ export default function TripsHub({ trips, loading, error, onRetry, onCreate, dis
         <LoadingState label="Chargement de vos voyages…" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((index) => <Skeleton key={index} className="h-72 rounded-3xl" />)}
         </LoadingState>
-      ) : !sortedTrips.length && !error ? (
-        <EmptyState
-          icon={Plane}
-          title="Aucun voyage pour le moment"
-          description="Créez votre prochain voyage ou demandez à un organisateur de vous inviter. HeyHans garde tout à portée de main."
-          action={<Button icon={Plus} iconPosition="start" onClick={onCreate}>Créer un voyage</Button>}
-        />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {visibleTrips.map((trip) => (
@@ -255,6 +214,7 @@ export default function TripsHub({ trips, loading, error, onRetry, onCreate, dis
           )}
         </div>
       )}
+      </>}
     </section>
   );
 }

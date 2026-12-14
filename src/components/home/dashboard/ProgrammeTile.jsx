@@ -1,5 +1,4 @@
 import { CalendarDays, Check, Clock3 } from "lucide-react";
-import { Link } from "react-router-dom";
 import cn from "../../ui/cn";
 import BentoTile from "./BentoTile";
 
@@ -53,7 +52,6 @@ export default function ProgrammeTile({ tripId, today, status, schedule, loading
       ) : !error && (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong p-6 text-center">
           <p className="text-sm leading-6 text-muted">Rien de planifié pour la suite.</p>
-          <Link to={to} className="text-sm font-semibold text-primary">Explorer les adresses</Link>
         </div>
       )}
     </BentoTile>

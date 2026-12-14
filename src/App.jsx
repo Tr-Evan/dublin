@@ -114,8 +114,23 @@ function AppShell({ children }) {
   );
 }
 
+/** Proche (`relative`) : carnet de bord et carte en direct seulement ; toute autre adresse y ramène. */
+function RelativeTripRoutes({ tripId }) {
+  return (
+    <AppShell>
+      <Routes>
+        <Route path="family" element={<Family />} />
+        <Route path="map" element={<Family />} />
+        <Route path="*" element={<Navigate to={`/trip/${tripId}/family`} replace />} />
+      </Routes>
+    </AppShell>
+  );
+}
+
 function TripRoutes() {
   const { tripId } = useParams();
+  const { role } = useTrip();
+  if (role === "relative") return <RelativeTripRoutes tripId={tripId} />;
   return (
     <AppShell>
       <Routes>

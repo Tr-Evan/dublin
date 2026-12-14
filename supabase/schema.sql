@@ -208,6 +208,43 @@ create table if not exists public.trip_invitations (
   constraint trip_invitations_token_hash_check check (octet_length(token_hash) = 32)
 );
 
+-- Proches invités sans compte (session anonyme Supabase) : demande validée par l'organisateur.
+create table if not exists public.trip_access_requests (
+  id uuid primary key default gen_random_uuid(),
+  trip_id uuid not null references public.trips (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  invitation_id uuid,
+  display_name text not null check (char_length(btrim(display_name)) between 1 and 40),
+  role text not null default 'relative' check (role = 'relative'),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'revoked')),
+  created_at timestamptz not null default now(),
+  decided_at timestamptz,
+  decided_by uuid references public.profiles (id) on delete set null,
+  constraint trip_access_requests_trip_user_key unique (trip_id, user_id)
+);
+
+-- Étapes d'un voyage (road trip multi-logements) : destination, dates et hébergement par étape.
+-- `position` = ordre chronologique ; la première étape (position 0) est l'étape principale, dont
+-- l'hébergement reste recopié dans `trips.accommodation_*`. Plus d'une ligne = voyage multi-étapes.
+create table if not exists public.trip_stages (
+  id uuid primary key default gen_random_uuid(),
+  trip_id uuid not null references public.trips (id) on delete cascade,
+  position integer not null default 0,
+  title text,
+  destination text not null,
+  destination_lat double precision,
+  destination_lng double precision,
+  start_date date,
+  end_date date,
+  accommodation_name text,
+  accommodation_address text,
+  accommodation_lat double precision,
+  accommodation_lng double precision,
+  -- Verrou court de la génération automatique de l'étape (Edge Function generate-trip-plan).
+  auto_plan_generated_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
 -- Add any missing canonical columns when resuming an interrupted installation.
 alter table public.profiles
   add column if not exists display_name text,
@@ -322,8 +359,22 @@ alter table public.places
   add column if not exists travel_mode text,
   add column if not exists google_maps_url text,
   add column if not exists is_auto_generated boolean not null default false,
+  -- Étape du voyage à laquelle l'adresse est rattachée (null = adresse commune au voyage).
+  add column if not exists stage_id uuid,
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists updated_at timestamptz not null default now();
+
+alter table public.trip_stages
+  add column if not exists title text,
+  add column if not exists destination_lat double precision,
+  add column if not exists destination_lng double precision,
+  add column if not exists start_date date,
+  add column if not exists end_date date,
+  add column if not exists accommodation_name text,
+  add column if not exists accommodation_address text,
+  add column if not exists accommodation_lat double precision,
+  add column if not exists accommodation_lng double precision,
+  add column if not exists auto_plan_generated_at timestamptz;
 
 -- Alias en lecture seule (colonnes générées) : `price` et `official_website` restent la source de vérité.
 alter table public.places
@@ -747,6 +798,39 @@ begin
     alter table public.departure_checklist add constraint departure_checklist_trip_creator_fkey
       foreign key (trip_id, created_by) references public.trip_members (trip_id, user_id) on delete cascade;
   end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_stages_position_check' and conrelid = 'public.trip_stages'::regclass) then
+    alter table public.trip_stages add constraint trip_stages_position_check check (position between 0 and 99);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_stages_text_check' and conrelid = 'public.trip_stages'::regclass) then
+    alter table public.trip_stages add constraint trip_stages_text_check check (
+      char_length(btrim(destination)) between 1 and 120
+      and coalesce(char_length(title), 0) <= 120
+      and coalesce(char_length(accommodation_name), 0) <= 200
+      and coalesce(char_length(accommodation_address), 0) <= 400
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_stages_date_range_check' and conrelid = 'public.trip_stages'::regclass) then
+    alter table public.trip_stages add constraint trip_stages_date_range_check check (
+      start_date is null or end_date is null or end_date >= start_date
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_stages_destination_coordinates_check' and conrelid = 'public.trip_stages'::regclass) then
+    alter table public.trip_stages add constraint trip_stages_destination_coordinates_check check (
+      (destination_lat is null and destination_lng is null)
+      or (destination_lat between -90 and 90 and destination_lng between -180 and 180)
+    );
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'trip_stages_accommodation_coordinates_check' and conrelid = 'public.trip_stages'::regclass) then
+    alter table public.trip_stages add constraint trip_stages_accommodation_coordinates_check check (
+      (accommodation_lat is null and accommodation_lng is null)
+      or (accommodation_lat between -90 and 90 and accommodation_lng between -180 and 180)
+    );
+  end if;
+  -- Étape supprimée : ses adresses conservées deviennent communes au voyage.
+  if not exists (select 1 from pg_constraint where conname = 'places_stage_id_fkey' and conrelid = 'public.places'::regclass) then
+    alter table public.places add constraint places_stage_id_fkey
+      foreign key (stage_id) references public.trip_stages (id) on delete set null;
+  end if;
 end;
 $$;
 
@@ -760,6 +844,9 @@ create index if not exists day_schedule_trip_date_order_idx on public.day_schedu
 create index if not exists departure_checklist_trip_order_idx on public.departure_checklist (trip_id, sort_order, created_at);
 create index if not exists trip_invitations_trip_id_idx on public.trip_invitations (trip_id);
 create unique index if not exists trip_invitations_id_key on public.trip_invitations (id);
+create index if not exists trip_access_requests_trip_status_idx on public.trip_access_requests (trip_id, status, created_at);
+create index if not exists trip_stages_trip_position_idx on public.trip_stages (trip_id, position, created_at);
+create index if not exists places_trip_stage_idx on public.places (trip_id, stage_id);
 
 create or replace function public.is_trip_member(p_trip_id uuid)
 returns boolean
@@ -804,6 +891,16 @@ as $$
   );
 $$;
 
+-- Session anonyme Supabase (proche sans compte) : ne crée pas de voyage, ne rejoint qu'après validation.
+create or replace function public.is_anonymous_session()
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false);
+$$;
+
 -- Photo de profil visible par son propriétaire et par les membres d'un voyage en commun.
 create or replace function public.can_view_avatar(p_owner text)
 returns boolean
@@ -830,6 +927,79 @@ as $$
 begin
   new.updated_at := now();
   return new;
+end;
+$$;
+
+-- `updated_at` des adresses : rattacher une adresse à une étape (ou la détacher d'une étape
+-- supprimée) n'est pas une retouche ; une suggestion automatique reste alors remplaçable.
+create or replace function public.set_place_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.stage_id is distinct from old.stage_id
+     and (to_jsonb(new) - array['stage_id', 'updated_at', 'price_label', 'official_url'])
+       = (to_jsonb(old) - array['stage_id', 'updated_at', 'price_label', 'official_url']) then
+    new.updated_at := old.updated_at;
+  else
+    new.updated_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+-- Une adresse ne peut être rattachée qu'à une étape de son propre voyage.
+create or replace function public.check_place_stage_trip()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.stage_id is not null and not exists (
+    select 1 from public.trip_stages as s where s.id = new.stage_id and s.trip_id = new.trip_id
+  ) then
+    raise exception 'The stage does not belong to this trip' using errcode = '23503';
+  end if;
+  return new;
+end;
+$$;
+
+-- Une étape ne change jamais de voyage.
+create or replace function public.guard_trip_stage_trip()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.trip_id is distinct from old.trip_id then
+    raise exception 'A stage cannot be moved to another trip';
+  end if;
+  return new;
+end;
+$$;
+
+-- Étape supprimée : ses suggestions automatiques encore « libres » (ni programmées, ni annotées,
+-- ni photographiées, ni réservées) disparaissent avec elle ; les autres adresses deviennent communes.
+create or replace function public.cleanup_trip_stage_places()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  delete from public.places as p
+  where p.trip_id = old.trip_id
+    and p.stage_id = old.id
+    and p.is_auto_generated
+    and btrim(coalesce(p.note, '')) = ''
+    and btrim(coalesce(p.booking_link, '')) = ''
+    and p.image_path is null
+    and coalesce(cardinality(p.image_paths), 0) = 0
+    and not exists (
+      select 1 from public.day_schedule as d
+      where d.trip_id = p.trip_id and d.place_id = p.id
+    );
+  return old;
 end;
 $$;
 
@@ -915,7 +1085,58 @@ for each row execute function public.set_updated_at();
 -- Une suggestion automatique retouchée (updated_at <> created_at) n'est jamais supprimée par une actualisation.
 drop trigger if exists places_set_updated_at on public.places;
 create trigger places_set_updated_at before update on public.places
-for each row execute function public.set_updated_at();
+for each row execute function public.set_place_updated_at();
+
+drop trigger if exists places_check_stage_trip on public.places;
+create trigger places_check_stage_trip before insert or update of stage_id, trip_id on public.places
+for each row execute function public.check_place_stage_trip();
+
+drop trigger if exists trip_stages_guard_trip on public.trip_stages;
+create trigger trip_stages_guard_trip before update of trip_id on public.trip_stages
+for each row execute function public.guard_trip_stage_trip();
+
+drop trigger if exists trip_stages_cleanup_places on public.trip_stages;
+create trigger trip_stages_cleanup_places before delete on public.trip_stages
+for each row execute function public.cleanup_trip_stage_places();
+
+-- Étape initiale des voyages sans étape (reprend destination, dates et hébergement de `trips`)
+-- et rattachement de leurs adresses existantes. Une instruction par voyage : l'étape insérée
+-- est visible du contrôle `places_check_stage_trip`.
+do $$
+declare
+  v_trip record;
+  v_stage_id uuid;
+begin
+  for v_trip in
+    select t.*
+    from public.trips as t
+    where not exists (select 1 from public.trip_stages as s where s.trip_id = t.id)
+  loop
+    insert into public.trip_stages (
+      trip_id, position, destination, destination_lat, destination_lng, start_date, end_date,
+      accommodation_name, accommodation_address, accommodation_lat, accommodation_lng
+    )
+    values (
+      v_trip.id,
+      0,
+      coalesce(nullif(btrim(left(btrim(v_trip.destination), 120)), ''), 'Destination'),
+      case when v_trip.destination_lat is not null and v_trip.destination_lng is not null then v_trip.destination_lat end,
+      case when v_trip.destination_lat is not null and v_trip.destination_lng is not null then v_trip.destination_lng end,
+      v_trip.start_date,
+      v_trip.end_date,
+      case when v_trip.has_accommodation then left(v_trip.accommodation_name, 200) end,
+      case when v_trip.has_accommodation then left(v_trip.accommodation_address, 400) end,
+      case when v_trip.has_accommodation and v_trip.accommodation_lat is not null and v_trip.accommodation_lng is not null then v_trip.accommodation_lat end,
+      case when v_trip.has_accommodation and v_trip.accommodation_lat is not null and v_trip.accommodation_lng is not null then v_trip.accommodation_lng end
+    )
+    returning id into v_stage_id;
+
+    update public.places
+    set stage_id = v_stage_id
+    where trip_id = v_trip.id and stage_id is null;
+  end loop;
+end;
+$$;
 
 drop trigger if exists on_auth_user_created on auth.users;
 drop trigger if exists handle_new_user on auth.users;
@@ -1002,6 +1223,8 @@ declare
   v_role text;
 begin
   if (select auth.uid()) is null then raise exception 'Authentication is required'; end if;
+  -- Un proche sans compte passe par request_trip_access (validation de l'organisateur).
+  if public.is_anonymous_session() then raise exception 'An account is required to accept this invitation'; end if;
   if p_token is null or length(p_token) <> 64 then raise exception 'Invitation is invalid or expired'; end if;
 
   select i.trip_id, i.role into v_trip_id, v_role
@@ -1015,6 +1238,183 @@ begin
   values (v_trip_id, (select auth.uid()), v_role)
   on conflict (trip_id, user_id) do nothing;
   return v_trip_id;
+end;
+$$;
+
+-- Aperçu minimal d'un lien (rôle + titre) avant toute connexion ; rien si le lien est invalide.
+create or replace function public.get_trip_invitation_preview(p_token text)
+returns table (role text, trip_title text)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, public, extensions
+as $$
+begin
+  if p_token is null or length(p_token) <> 64 then return; end if;
+  return query
+  select i.role, t.title
+  from public.trip_invitations as i
+  join public.trips as t on t.id = i.trip_id
+  where i.token_hash = digest(p_token, 'sha256')
+    and i.revoked_at is null
+    and i.expires_at > now();
+end;
+$$;
+
+-- Demande d'accès « proche » (idempotente) : statut `pending` jusqu'à la décision de l'organisateur.
+create or replace function public.request_trip_access(p_token text, p_display_name text)
+returns table (id uuid, trip_id uuid, status text, display_name text)
+language plpgsql
+security definer
+set search_path = pg_catalog, public, extensions
+as $$
+#variable_conflict use_column
+declare
+  v_user uuid := (select auth.uid());
+  v_name text := btrim(coalesce(p_display_name, ''));
+  v_invitation_id uuid;
+  v_trip_id uuid;
+  v_role text;
+  v_request public.trip_access_requests%rowtype;
+begin
+  if v_user is null then raise exception 'Authentication is required'; end if;
+  if char_length(v_name) not between 1 and 40 then raise exception 'Pseudonym must contain 1 to 40 characters'; end if;
+  if p_token is null or length(p_token) <> 64 then raise exception 'Invitation is invalid or expired'; end if;
+
+  select i.id, i.trip_id, i.role into v_invitation_id, v_trip_id, v_role
+  from public.trip_invitations as i
+  where i.token_hash = digest(p_token, 'sha256')
+    and i.revoked_at is null
+    and i.expires_at > now();
+  if v_trip_id is null then raise exception 'Invitation is invalid or expired'; end if;
+  if v_role <> 'relative' then raise exception 'This invitation requires an account'; end if;
+
+  select * into v_request
+  from public.trip_access_requests as r
+  where r.trip_id = v_trip_id and r.user_id = v_user;
+
+  if exists (select 1 from public.trip_members as m where m.trip_id = v_trip_id and m.user_id = v_user) then
+    return query select v_request.id, v_trip_id, 'approved'::text, coalesce(v_request.display_name, v_name);
+    return;
+  end if;
+
+  if v_request.id is not null then
+    if v_request.status = 'pending' and v_request.display_name <> v_name then
+      update public.trip_access_requests as r set display_name = v_name where r.id = v_request.id;
+      v_request.display_name := v_name;
+    end if;
+    return query select v_request.id, v_request.trip_id, v_request.status, v_request.display_name;
+    return;
+  end if;
+
+  if (select count(*) from public.trip_access_requests as r where r.trip_id = v_trip_id and r.status = 'pending') >= 50 then
+    raise exception 'Too many pending access requests for this trip';
+  end if;
+
+  insert into public.profiles (id) values (v_user) on conflict (id) do nothing;
+  if public.is_anonymous_session() then
+    update public.profiles as p set display_name = v_name where p.id = v_user;
+  end if;
+
+  insert into public.trip_access_requests (trip_id, user_id, invitation_id, display_name)
+  values (v_trip_id, v_user, v_invitation_id, v_name)
+  returning * into v_request;
+
+  return query select v_request.id, v_request.trip_id, v_request.status, v_request.display_name;
+end;
+$$;
+
+-- Statut de la demande de l'utilisateur courant pour ce lien (même révoqué ou expiré depuis).
+create or replace function public.get_my_trip_access_request(p_token text)
+returns table (id uuid, trip_id uuid, status text, display_name text)
+language plpgsql
+stable
+security definer
+set search_path = pg_catalog, public, extensions
+as $$
+#variable_conflict use_column
+declare
+  v_user uuid := (select auth.uid());
+  v_trip_id uuid;
+begin
+  if v_user is null or p_token is null or length(p_token) <> 64 then return; end if;
+  select i.trip_id into v_trip_id
+  from public.trip_invitations as i
+  where i.token_hash = digest(p_token, 'sha256');
+  if v_trip_id is null then return; end if;
+
+  return query
+  select r.id, r.trip_id,
+    case
+      when exists (select 1 from public.trip_members as m where m.trip_id = r.trip_id and m.user_id = v_user) then 'approved'
+      when r.status = 'approved' then 'revoked'
+      else r.status
+    end,
+    r.display_name
+  from public.trip_access_requests as r
+  where r.trip_id = v_trip_id and r.user_id = v_user;
+end;
+$$;
+
+-- Décision de l'organisateur : accepter (ajout en `relative`) ou refuser.
+create or replace function public.review_trip_access_request(p_trip_id uuid, p_request_id uuid, p_approve boolean)
+returns text
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_request public.trip_access_requests%rowtype;
+  v_status text := case when p_approve then 'approved' else 'rejected' end;
+begin
+  if (select auth.uid()) is null then raise exception 'Authentication is required'; end if;
+  if not public.is_trip_owner(p_trip_id) then raise exception 'Only trip admins can review access requests'; end if;
+
+  select * into v_request
+  from public.trip_access_requests as r
+  where r.id = p_request_id and r.trip_id = p_trip_id
+  for update;
+  if v_request.id is null then raise exception 'Access request not found'; end if;
+  if v_request.status <> 'pending' then raise exception 'Access request was already reviewed'; end if;
+
+  if p_approve then
+    insert into public.trip_members (trip_id, user_id, role)
+    values (v_request.trip_id, v_request.user_id, 'relative')
+    on conflict (trip_id, user_id) do nothing;
+  end if;
+
+  update public.trip_access_requests as r
+  set status = v_status, decided_at = now(), decided_by = (select auth.uid())
+  where r.id = v_request.id;
+  return v_status;
+end;
+$$;
+
+-- Retrait d'un co-voyageur ou d'un proche par l'organisateur (jamais d'un organisateur).
+create or replace function public.remove_trip_member(p_trip_id uuid, p_user_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_role text;
+begin
+  if (select auth.uid()) is null then raise exception 'Authentication is required'; end if;
+  if not public.is_trip_owner(p_trip_id) then raise exception 'Only trip admins can remove members'; end if;
+  if p_user_id = (select auth.uid()) then raise exception 'You cannot remove yourself from the trip'; end if;
+
+  select m.role into v_role
+  from public.trip_members as m
+  where m.trip_id = p_trip_id and m.user_id = p_user_id;
+  if v_role is null then raise exception 'Member not found'; end if;
+  if v_role = 'admin' then raise exception 'Trip admins cannot be removed'; end if;
+
+  delete from public.trip_members as m where m.trip_id = p_trip_id and m.user_id = p_user_id;
+  update public.trip_access_requests as r
+  set status = 'revoked', decided_at = now(), decided_by = (select auth.uid())
+  where r.trip_id = p_trip_id and r.user_id = p_user_id and r.status in ('pending', 'approved');
+  return true;
 end;
 $$;
 
@@ -1056,6 +1456,18 @@ grant execute on function public.list_trip_invitations(uuid) to authenticated;
 grant execute on function public.revoke_trip_invitation(uuid, uuid) to authenticated;
 grant execute on function public.accept_trip_invitation(text) to authenticated;
 grant execute on function public.storage_path_trip_id(text) to authenticated;
+revoke all on function public.is_anonymous_session() from public, anon;
+revoke all on function public.get_trip_invitation_preview(text) from public;
+revoke all on function public.request_trip_access(text, text) from public, anon;
+revoke all on function public.get_my_trip_access_request(text) from public, anon;
+revoke all on function public.review_trip_access_request(uuid, uuid, boolean) from public, anon;
+revoke all on function public.remove_trip_member(uuid, uuid) from public, anon;
+grant execute on function public.is_anonymous_session() to authenticated;
+grant execute on function public.get_trip_invitation_preview(text) to anon, authenticated;
+grant execute on function public.request_trip_access(text, text) to authenticated;
+grant execute on function public.get_my_trip_access_request(text) to authenticated;
+grant execute on function public.review_trip_access_request(uuid, uuid, boolean) to authenticated;
+grant execute on function public.remove_trip_member(uuid, uuid) to authenticated;
 
 alter table public.profiles enable row level security;
 alter table public.trips enable row level security;
@@ -1070,6 +1482,8 @@ alter table public.places enable row level security;
 alter table public.day_schedule enable row level security;
 alter table public.departure_checklist enable row level security;
 alter table public.trip_invitations enable row level security;
+alter table public.trip_access_requests enable row level security;
+alter table public.trip_stages enable row level security;
 
 -- Remove legacy permissive policies before installing the strict role matrix.
 do $$
@@ -1080,7 +1494,7 @@ begin
   foreach table_name in array array[
     'profiles', 'trips', 'trip_members', 'journal_posts', 'expenses',
     'locations', 'documents', 'places', 'day_schedule',
-    'departure_checklist', 'trip_invitations'
+    'departure_checklist', 'trip_invitations', 'trip_access_requests', 'trip_stages'
   ]
   loop
     for policy_name in
@@ -1120,6 +1534,7 @@ drop policy if exists "Permettre la création de voyages" on public.trips;
 create policy "Authenticated users can create trips" on public.trips
 for insert to authenticated with check (
   (select auth.uid()) is not null and created_by = (select auth.uid())
+  and not (select public.is_anonymous_session())
 );
 drop policy if exists "Trip members can update their trips" on public.trips;
 drop policy if exists "Trip admins can update their trips" on public.trips;
@@ -1282,6 +1697,15 @@ for delete to authenticated using ((select public.can_write_trip(trip_id)));
 
 revoke all on public.trip_invitations from public, anon, authenticated;
 
+-- Demandes d'accès : lecture par le demandeur et l'organisateur ; écritures via les fonctions dédiées.
+drop policy if exists "Requesters and trip admins read access requests" on public.trip_access_requests;
+create policy "Requesters and trip admins read access requests" on public.trip_access_requests
+for select to authenticated using (
+  user_id = (select auth.uid()) or (select public.is_trip_owner(trip_id))
+);
+revoke all on public.trip_access_requests from public, anon, authenticated;
+grant select on public.trip_access_requests to authenticated;
+
 revoke all on public.profiles, public.trips, public.trip_members,
   public.journal_posts, public.expenses, public.locations, public.documents,
   public.places, public.day_schedule, public.departure_checklist
@@ -1299,6 +1723,31 @@ grant select, insert, update, delete on public.trip_members,
   public.journal_posts, public.expenses, public.locations, public.documents,
   public.places, public.day_schedule, public.departure_checklist
 to authenticated;
+
+-- Étapes : lecture par les membres du voyage (proches approuvés compris, comme `trips`) ;
+-- écriture réservée à l'organisateur, comme l'hébergement. Le verrou de génération
+-- (`auto_plan_generated_at`) reste écrit côté serveur uniquement.
+drop policy if exists "Trip members can read trip stages" on public.trip_stages;
+create policy "Trip members can read trip stages" on public.trip_stages
+for select to authenticated using ((select public.is_trip_member(trip_id)));
+drop policy if exists "Trip admins can create trip stages" on public.trip_stages;
+create policy "Trip admins can create trip stages" on public.trip_stages
+for insert to authenticated with check ((select public.is_trip_owner(trip_id)));
+drop policy if exists "Trip admins can update trip stages" on public.trip_stages;
+create policy "Trip admins can update trip stages" on public.trip_stages
+for update to authenticated using ((select public.is_trip_owner(trip_id)))
+with check ((select public.is_trip_owner(trip_id)));
+drop policy if exists "Trip admins can delete trip stages" on public.trip_stages;
+create policy "Trip admins can delete trip stages" on public.trip_stages
+for delete to authenticated using ((select public.is_trip_owner(trip_id)));
+revoke all on public.trip_stages from public, anon, authenticated;
+grant select, delete on public.trip_stages to authenticated;
+grant insert (id, trip_id, position, title, destination, destination_lat, destination_lng, start_date, end_date,
+  accommodation_name, accommodation_address, accommodation_lat, accommodation_lng)
+  on public.trip_stages to authenticated;
+grant update (id, trip_id, position, title, destination, destination_lat, destination_lng, start_date, end_date,
+  accommodation_name, accommodation_address, accommodation_lat, accommodation_lng)
+  on public.trip_stages to authenticated;
 
 -- Private buckets: every object starts with its trip UUID and uploader UUID.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -1447,7 +1896,8 @@ begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     foreach table_name in array array[
       'trips', 'trip_members', 'journal_posts', 'expenses', 'locations',
-      'documents', 'places', 'day_schedule', 'departure_checklist'
+      'documents', 'places', 'day_schedule', 'departure_checklist', 'trip_access_requests',
+      'trip_stages'
     ]
     loop
       if not exists (

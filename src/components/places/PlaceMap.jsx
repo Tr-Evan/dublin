@@ -166,8 +166,9 @@ function SelectedPreview({ place, travel, routeLabel, price, mapsUrl, onOpen, on
  * Carte des adresses centrée sur l'hébergement, reliée à la liste :
  * `hoveredId` / `selectedId` tracent l'itinéraire et ouvrent la bulle, `focusId` (choix fait dans la liste) déplace la carte,
  * `onHover` / `onSelect` remontent les interactions.
+ * Road trip : `hotel` est l'hébergement de l'étape affichée (`hotelCaption` la nomme) ; tracés et trajets partent de lui.
  */
-export default function PlaceMap({ places, coordinates, proximity, hotel, hotelName, hotelAddress, center, themeMode = "light", travelMode = "auto", mobilityMode, emptyMessage = "", hoveredId = null, selectedId = null, focusId = null, onHover, onSelect, onOpen, expanded = false, onToggleExpand, className = "" }) {
+export default function PlaceMap({ places, coordinates, proximity, hotel, hotelName, hotelAddress, hotelCaption = "", center, themeMode = "light", travelMode = "auto", mobilityMode, emptyMessage = "", hoveredId = null, selectedId = null, focusId = null, onHover, onSelect, onOpen, expanded = false, onToggleExpand, className = "" }) {
   const [map, setMap] = useState(null);
   const dark = themeMode === "dark";
 
@@ -192,6 +193,14 @@ export default function PlaceMap({ places, coordinates, proximity, hotel, hotelN
 
   // Recadre quand l'ensemble des points change (filtres), pas au survol ni à la sélection.
   useEffect(() => { frame(map, hotel, points, false); }, [map, framingKey]);
+  // Centre déplacé (autre étape d'un road trip) sans hébergement ni adresse placée : la carte rejoint la zone.
+  const centerKey = `${center.lat},${center.lng}`;
+  const shownCenter = useRef(centerKey);
+  useEffect(() => {
+    if (!map || shownCenter.current === centerKey) return;
+    shownCenter.current = centerKey;
+    if (!hotel && !points.length) map.setView([center.lat, center.lng], 14, { animate: false });
+  }, [map, centerKey]);
 
   const selected = located.find(({ place }) => place.id === selectedId) ?? null;
   const hovered = located.find(({ place }) => place.id === hoveredId) ?? null;
@@ -261,6 +270,7 @@ export default function PlaceMap({ places, coordinates, proximity, hotel, hotelN
               <span className="block max-w-[13rem] truncate text-xs font-semibold">{hotelName || "Votre hébergement"}</span>
             </Tooltip>
             <Popup>
+              {hotelCaption && <p className="!m-0 !mb-1 text-[11px] font-semibold uppercase tracking-[0.12em] opacity-75">{hotelCaption}</p>}
               <p className="!m-0 text-sm font-semibold">{hotelName || "Votre hébergement"}</p>
               {hotelAddress && <p className="!m-0 !mt-1 text-xs">{hotelAddress}</p>}
             </Popup>

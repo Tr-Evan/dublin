@@ -6,12 +6,16 @@ import Modal from "../ui/Modal";
 import { useToast } from "../ui/Toast";
 import cn from "../ui/cn";
 import { AccommodationStep, AppearanceStep, DestinationStep, TravelersStep } from "./TripWizardSteps";
+import { stageGenerationOptions } from "./TripPlanGenerator";
 import { supabase } from "../../services/supabaseClient";
 import { createTrip, updateTrip } from "../../services/tripService";
-import { startTripPlanGeneration } from "../../services/tripPlanService";
+import { startTripPlanGeneration, startTripStagesGeneration } from "../../services/tripPlanService";
+import { decorateStages, getTripStages, MAX_STAGES, saveTripStages, stageAnchorSignature } from "../../services/tripStageService";
+import { refreshTripStages } from "../../hooks/useTripStages";
 import { useAdminAuth } from "../../auth/AdminAuth";
 import getErrorMessage from "../../utils/getErrorMessage";
 import { clampTravelers, hasTripDetailsColumns, readTripDetails, travelersForStyle, travelStyleForCount } from "../../utils/tripDetails";
+import { daysBetween, formatTripDate } from "../../utils/tripStatus";
 import { DEFAULT_PRIMARY_COLOR, DEFAULT_THEME_MODE, getTripThemeStyle } from "../../utils/tripTheme";
 
 const STEPS = [
@@ -20,9 +24,80 @@ const STEPS = [
   { key: "travelers", label: "Voyageurs", title: "Voyageurs & mobilité", description: "Pour des suggestions adaptées à votre façon de voyager." },
   { key: "appearance", label: "Apparence", title: "Personnalisation du carnet", description: "Couleur et ambiance de votre voyage." },
 ];
+// Road trip : l'étape « Hébergement » devient la liste des étapes.
+const MULTI_STAGE_STEP = { label: "Étapes", title: "Étapes & hébergements", description: "Chaque étape a sa ville, ses dates et son logement." };
 const LAST_STEP = STEPS.length - 1;
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+function addDaysISO(iso, days) {
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+/** Étape en cours d'édition (brouillon) ; `key` reste stable pour React, `id` est celui de la base. */
+function newStageDraft(values = {}) {
+  return {
+    key: values.id ?? crypto.randomUUID(),
+    id: null,
+    title: "",
+    destination: "",
+    destinationLat: null,
+    destinationLng: null,
+    startDate: "",
+    endDate: "",
+    accommodationName: "",
+    accommodationAddress: "",
+    accommodationLat: null,
+    accommodationLng: null,
+    ...values,
+  };
+}
+
+function draftFromStage(stage) {
+  return newStageDraft({
+    id: stage.id,
+    key: stage.id,
+    title: stage.title ?? "",
+    destination: stage.destination ?? "",
+    destinationLat: stage.destinationLat ?? null,
+    destinationLng: stage.destinationLng ?? null,
+    startDate: stage.startDate ?? "",
+    endDate: stage.endDate ?? "",
+    accommodationName: stage.accommodationName ?? "",
+    accommodationAddress: stage.accommodationAddress ?? "",
+    accommodationLat: stage.accommodationLat ?? null,
+    accommodationLng: stage.accommodationLng ?? null,
+  });
+}
+
+/** Hébergement saisi en mode « un seul logement ». */
+function singleAccommodation(form) {
+  return form.hasAccommodation
+    ? { accommodationName: form.accommodationName, accommodationAddress: form.accommodationAddress, accommodationLat: form.accommodationLat, accommodationLng: form.accommodationLng }
+    : { accommodationName: "", accommodationAddress: "", accommodationLat: null, accommodationLng: null };
+}
+
+/** L'étape unique d'un voyage à un seul logement : destination, dates et hébergement du voyage. */
+function singleStageFromForm(form) {
+  return {
+    id: form.primaryStageId,
+    title: form.primaryStageTitle,
+    destination: form.destination.trim(),
+    destinationLat: form.destinationLat,
+    destinationLng: form.destinationLng,
+    startDate: form.startDate,
+    endDate: form.endDate,
+    hasAccommodation: form.hasAccommodation,
+    ...singleAccommodation(form),
+  };
+}
+
+/** Date de bascule proposée entre la première et la deuxième étape (milieu du séjour). */
+function middleDate(startDate, endDate) {
+  if (!startDate || !endDate || endDate <= startDate) return startDate || "";
+  return addDaysISO(startDate, Math.max(1, Math.ceil(daysBetween(startDate, endDate) / 2)));
+}
 
 function cityOf(form) {
   return form.destinationPlace?.city || form.destination.split(",")[0].trim();
@@ -53,6 +128,12 @@ function initialForm(trip) {
     mobilityPreferences: trip ? details.mobilityPreferences : [],
     // Génération automatique des lieux et visuels (non enregistré : action ponctuelle).
     autoPlan: true,
+    // Road trip : plusieurs étapes, chacune avec sa ville, ses dates et son hébergement.
+    // Sinon, une étape unique est déduite des champs ci-dessus (`primaryStageId` en édition).
+    multiStage: false,
+    stages: [],
+    primaryStageId: null,
+    primaryStageTitle: "",
   };
 }
 
@@ -79,7 +160,26 @@ function validateStep(step, form) {
     else if (form.startDate && form.endDate < form.startDate) errors.endDate = "Le départ doit suivre l'arrivée.";
     if (!form.title.trim()) errors.title = "Donnez un titre au voyage.";
   } else if (step === 1) {
-    if (form.hasAccommodation && !form.accommodationName.trim() && !form.accommodationAddress.trim()) {
+    if (form.multiStage) {
+      if (form.stages.length < 2) errors.stagesGlobal = "Ajoutez au moins une deuxième étape, ou revenez à un seul logement.";
+      const stageErrors = {};
+      form.stages.forEach((stage, index) => {
+        const stageError = {};
+        const previous = form.stages[index - 1];
+        if (!stage.destination.trim()) stageError.destination = "Indiquez la ville ou la région de l'étape.";
+        if (!stage.startDate || !stage.endDate) stageError.dates = "Indiquez les dates de l'étape.";
+        else if (stage.endDate < stage.startDate) stageError.dates = "Le départ doit suivre l'arrivée.";
+        else if ((form.startDate && stage.startDate < form.startDate) || (form.endDate && stage.endDate > form.endDate)) {
+          stageError.dates = form.startDate && form.endDate
+            ? `Restez dans les dates du séjour (du ${formatTripDate(form.startDate, { day: "numeric", month: "short" })} au ${formatTripDate(form.endDate, { day: "numeric", month: "short" })}).`
+            : "Restez dans les dates du séjour.";
+        } else if (previous?.startDate && stage.startDate < previous.startDate) {
+          stageError.dates = "Cette étape commence avant la précédente : réordonnez les étapes ou corrigez les dates.";
+        }
+        if (Object.keys(stageError).length) stageErrors[index] = stageError;
+      });
+      if (Object.keys(stageErrors).length) errors.stages = stageErrors;
+    } else if (form.hasAccommodation && !form.accommodationName.trim() && !form.accommodationAddress.trim()) {
       errors.accommodation = "Indiquez au moins le nom ou l'adresse de l'hébergement, ou désactivez l'option.";
     }
   } else if (step === 2) {
@@ -93,13 +193,14 @@ function validateStep(step, form) {
 
 const hasErrors = (errors) => Object.keys(errors).length > 0;
 
-function ProgressHeader({ step, maxReachable, onSelect, headingRef }) {
-  const current = STEPS[step];
+function ProgressHeader({ step, maxReachable, onSelect, headingRef, multiStage }) {
+  const steps = multiStage ? STEPS.map((item) => (item.key === "accommodation" ? { ...item, ...MULTI_STAGE_STEP } : item)) : STEPS;
+  const current = steps[step];
   return (
     <div className="mb-6 space-y-4">
       <nav aria-label="Étapes de création">
         <ol className="grid grid-cols-4 gap-2">
-          {STEPS.map((item, index) => {
+          {steps.map((item, index) => {
             const done = index < step;
             const active = index === step;
             return (
@@ -159,6 +260,10 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
   const headingRef = useRef(null);
   const firstRender = useRef(true);
   const detailsUnavailable = isEditing && !hasTripDetailsColumns(trip);
+  // Étapes enregistrées du voyage (édition) : `loading` bloque l'enregistrement pour ne jamais
+  // écraser des étapes pas encore lues ; `error` désactive leur enregistrement.
+  const [stagesStatus, setStagesStatus] = useState(isEditing ? "loading" : "ready");
+  const initialStageSignatures = useRef(new Map());
 
   const suggestedTitle = useMemo(() => suggestTitle(form), [form]);
   const errors = useMemo(() => (attempted.has(step) ? validateStep(step, form) : {}), [attempted, step, form]);
@@ -170,6 +275,107 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
     }
     headingRef.current?.focus({ preventScroll: false });
   }, [step]);
+
+  useEffect(() => {
+    if (!isEditing) return undefined;
+    let active = true;
+    getTripStages(trip.id)
+      .then(({ stages }) => {
+        if (!active) return;
+        initialStageSignatures.current = new Map(stages.map((stage) => [stage.id, stageAnchorSignature(stage)]));
+        setForm((current) => ({
+          ...current,
+          primaryStageId: stages[0]?.id ?? null,
+          primaryStageTitle: stages[0]?.title ?? "",
+          multiStage: stages.length > 1,
+          stages: stages.length > 1 ? stages.map(draftFromStage) : current.stages,
+        }));
+        setStagesStatus("ready");
+      })
+      .catch((loadError) => {
+        if (!active) return;
+        console.warn("Étapes du voyage illisibles : elles ne seront pas modifiées.", loadError);
+        setStagesStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+    // Lecture unique à l'ouverture de l'édition.
+  }, []);
+
+  /* ── Étapes du road trip ─────────────────────────────────────────────── */
+
+  /** Bascule « un seul logement » ↔ « plusieurs étapes », sans perdre la saisie de l'autre mode. */
+  function setMultiStage(enabled) {
+    setForm((current) => {
+      if (enabled) {
+        // La première étape reprend la destination et l'hébergement déjà saisis.
+        const first = current.stages[0];
+        const split = middleDate(current.startDate, current.endDate);
+        const seeded = newStageDraft({
+          ...(first ?? {}),
+          id: first?.id ?? current.primaryStageId,
+          key: first?.key ?? current.primaryStageId ?? crypto.randomUUID(),
+          title: first?.title ?? current.primaryStageTitle,
+          destination: current.destination.trim(),
+          destinationLat: current.destinationLat,
+          destinationLng: current.destinationLng,
+          startDate: first?.startDate || current.startDate,
+          endDate: first?.endDate || split,
+          ...singleAccommodation(current),
+        });
+        const rest = current.stages.length > 1
+          ? current.stages.slice(1)
+          : [newStageDraft({ startDate: split, endDate: current.endDate })];
+        return { ...current, multiStage: true, stages: [seeded, ...rest] };
+      }
+      // Retour à un seul logement : celui de la première étape devient l'hébergement du voyage.
+      const first = current.stages[0];
+      if (!first) return { ...current, multiStage: false };
+      const hasAccommodation = Boolean(first.accommodationName.trim() || first.accommodationAddress.trim());
+      return {
+        ...current,
+        multiStage: false,
+        primaryStageId: first.id ?? current.primaryStageId,
+        primaryStageTitle: first.title ?? current.primaryStageTitle,
+        hasAccommodation,
+        accommodationName: first.accommodationName,
+        accommodationAddress: first.accommodationAddress,
+        accommodationLat: hasAccommodation ? first.accommodationLat : null,
+        accommodationLng: hasAccommodation ? first.accommodationLng : null,
+      };
+    });
+  }
+
+  function updateStage(index, patch) {
+    setForm((current) => ({ ...current, stages: current.stages.map((stage, position) => (position === index ? { ...stage, ...patch } : stage)) }));
+  }
+
+  function addStage() {
+    setForm((current) => {
+      if (current.stages.length >= MAX_STAGES) return current;
+      const previous = current.stages.at(-1);
+      const startDate = previous?.endDate || current.startDate || "";
+      const endDate = current.endDate && startDate && current.endDate >= startDate ? current.endDate : startDate;
+      return { ...current, stages: [...current.stages, newStageDraft({ startDate, endDate })] };
+    });
+  }
+
+  function removeStage(index) {
+    setForm((current) => ({ ...current, stages: current.stages.filter((_, position) => position !== index) }));
+  }
+
+  function moveStage(index, offset) {
+    setForm((current) => {
+      const target = index + offset;
+      if (target < 0 || target >= current.stages.length) return current;
+      const stages = [...current.stages];
+      [stages[index], stages[target]] = [stages[target], stages[index]];
+      return { ...current, stages };
+    });
+  }
+
+  const stageActions = { setMultiStage, updateStage, addStage, removeStage, moveStage, max: MAX_STAGES, loading: stagesStatus === "loading", unavailable: stagesStatus === "error" };
 
   function update(patch) {
     setForm((current) => {
@@ -231,10 +437,33 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
       setError("La création de voyage est momentanément indisponible. Réessayez un peu plus tard.");
       return;
     }
+    if (stagesStatus === "loading") return;
     setBusy(true);
     setError("");
     try {
       if (!session?.user?.id) throw new Error("Connectez-vous avant de créer un voyage.");
+
+      // Étapes à enregistrer : la liste du road trip, sinon l'étape unique déduite du formulaire.
+      // L'hébergement de la première étape reste recopié sur le voyage (compatibilité).
+      const stageDrafts = form.multiStage
+        ? form.stages.map(({ key, ...stage }) => ({ ...stage, destination: stage.destination.trim(), hasAccommodation: Boolean(stage.accommodationName.trim() || stage.accommodationAddress.trim()) }))
+        : [singleStageFromForm(form)];
+      const principal = stageDrafts[0];
+      const accommodation = form.multiStage
+        ? {
+          hasAccommodation: principal.hasAccommodation,
+          accommodationName: principal.accommodationName,
+          accommodationAddress: principal.accommodationAddress,
+          accommodationLat: principal.accommodationLat,
+          accommodationLng: principal.accommodationLng,
+        }
+        : {
+          hasAccommodation: form.hasAccommodation,
+          accommodationName: form.accommodationName,
+          accommodationAddress: form.accommodationAddress,
+          accommodationLat: form.accommodationLat,
+          accommodationLng: form.accommodationLng,
+        };
 
       const values = {
         title: form.title.trim(),
@@ -247,11 +476,7 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
           destinationLat: form.destinationLat,
           destinationLng: form.destinationLng,
           destinationPlace: form.destinationPlace,
-          hasAccommodation: form.hasAccommodation,
-          accommodationName: form.accommodationName,
-          accommodationAddress: form.accommodationAddress,
-          accommodationLat: form.accommodationLat,
-          accommodationLng: form.accommodationLng,
+          ...accommodation,
           travelersCount: form.travelersCount,
           travelStyle: form.travelStyle,
           mobilityPreferences: form.mobilityPreferences,
@@ -265,12 +490,46 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
         toast("Voyage enregistré, mais pas l'hébergement ni les préférences : la base de données doit d'abord être mise à jour.", { tone: "info", duration: 7000 });
       }
 
+      // Étapes : enregistrées après le voyage. Un échec n'annule pas le voyage, il est signalé.
+      let savedStages = null;
+      if (stagesStatus === "ready") {
+        try {
+          savedStages = decorateStages(await saveTripStages(savedTrip.id, stageDrafts));
+          void refreshTripStages(savedTrip.id);
+        } catch (stageError) {
+          if (stageError?.code === "STAGES_UNAVAILABLE") {
+            // Base non migrée : un voyage à un seul logement fonctionne sans table d'étapes.
+            if (form.multiStage) toast("Voyage enregistré, mais pas ses étapes : la base de données doit d'abord être mise à jour.", { tone: "info", duration: 7000 });
+          } else {
+            toast(`Voyage enregistré, mais pas ses étapes : ${getErrorMessage(stageError)}`, { tone: "error", duration: 8000 });
+          }
+        }
+      }
+
       // Suggestions automatiques : à la création, ou quand la destination / l'hébergement change.
+      // Road trip : une génération par étape nouvelle ou modifiée, l'une après l'autre.
       // La génération continue en arrière-plan ; son indicateur s'affiche sur la page du voyage.
       const anchorChanged = anchorSignature(form) !== initialAnchor;
-      if (form.autoPlan && savedTrip.extendedSaved && (!isEditing || anchorChanged)) {
+      if (form.autoPlan && savedTrip.extendedSaved) {
         const destinationChanged = isEditing && form.destination.trim() !== (trip.destination ?? "").trim();
-        void startTripPlanGeneration(savedTrip.id, { refreshVisuals: destinationChanged });
+        if (savedStages?.length) {
+          const multi = savedStages.length > 1;
+          const targets = savedStages.filter((stage) => {
+            if (!isEditing) return true;
+            if (!multi) return anchorChanged;
+            const before = initialStageSignatures.current.get(stage.id);
+            return !before || before !== stageAnchorSignature(stage);
+          });
+          if (targets.length) {
+            const queue = targets.map((stage) => {
+              const { stageId, ...display } = stageGenerationOptions(stage, multi);
+              return { id: stageId, ...display };
+            });
+            void startTripStagesGeneration(savedTrip.id, queue, { refreshVisuals: destinationChanged });
+          }
+        } else if (!isEditing || anchorChanged) {
+          void startTripPlanGeneration(savedTrip.id, { refreshVisuals: destinationChanged, anchor: form.hasAccommodation ? "l'hébergement" : "la destination" });
+        }
       }
 
       if (isEditing) await onUpdated(savedTrip.id, values);
@@ -309,7 +568,7 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
       themeProps={{ "data-trip-theme": form.themeMode, style: getTripThemeStyle(form.primaryColor, form.themeMode) }}
     >
       <form onSubmit={handleSubmit} noValidate>
-        <ProgressHeader step={step} maxReachable={maxReachable} onSelect={goTo} headingRef={headingRef} />
+        <ProgressHeader step={step} maxReachable={maxReachable} onSelect={goTo} headingRef={headingRef} multiStage={form.multiStage} />
 
         {detailsUnavailable && step > 0 && step < LAST_STEP && (
           <p className="mb-5 rounded-2xl border border-line bg-surface p-3 text-xs leading-5 text-muted">
@@ -329,7 +588,7 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
               transition={{ duration: reduceMotion ? 0.12 : 0.22, ease: [0.22, 1, 0.36, 1] }}
             >
               {step === 0 && <DestinationStep {...stepProps} suggestedTitle={suggestedTitle} />}
-              {step === 1 && <AccommodationStep {...stepProps} isEditing={isEditing} />}
+              {step === 1 && <AccommodationStep {...stepProps} isEditing={isEditing} stageActions={stageActions} />}
               {step === 2 && <TravelersStep {...stepProps} setTravelers={setTravelers} setTravelStyle={setTravelStyle} />}
               {step === 3 && <AppearanceStep {...stepProps} />}
             </motion.div>
@@ -346,14 +605,14 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
           )}
           <div className="flex flex-wrap items-center gap-2">
             {isEditing && step < LAST_STEP && (
-              <Button type="button" variant="ghost" icon={Save} iconPosition="start" loading={busy} onClick={() => void save()}>
+              <Button type="button" variant="ghost" icon={Save} iconPosition="start" loading={busy} disabled={stagesStatus === "loading"} onClick={() => void save()}>
                 {busy ? "Enregistrement…" : "Enregistrer"}
               </Button>
             )}
             {step < LAST_STEP ? (
               <Button type="submit" icon={ChevronRight} disabled={busy}>Suivant</Button>
             ) : (
-              <Button type="submit" icon={isEditing ? Save : Plane} loading={busy}>
+              <Button type="submit" icon={isEditing ? Save : Plane} loading={busy} disabled={stagesStatus === "loading"}>
                 {busy ? (isEditing ? "Enregistrement…" : "Création…") : isEditing ? "Enregistrer" : "Créer le voyage"}
               </Button>
             )}

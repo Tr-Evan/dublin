@@ -135,10 +135,10 @@ export default function Journal() {
 
   return (
     <section aria-label="Journal de bord" className="space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-3xl font-semibold tracking-tight text-fg">Journal de bord</h2>
-          <p className="mt-2 text-sm text-muted">
+          <h2 className="sr-only">Journal de bord</h2>
+          <p className="text-sm text-muted">
             {loading && !updates.length ? "Chargement des nouvelles…" : `${updates.length} souvenir${updates.length === 1 ? "" : "s"} · ${photoCount} photo${photoCount === 1 ? "" : "s"}`}
           </p>
         </div>
@@ -164,8 +164,7 @@ export default function Journal() {
         <EmptyState
           icon={BookHeart}
           title="Le journal attend sa première page."
-          description={canWrite ? "Publiez une photo ou quelques mots : ils se rangeront dans la journée correspondante." : "Les récits et photos des voyageurs apparaîtront ici, jour après jour."}
-          action={canWrite ? publishButton : null}
+          description={canWrite ? undefined : "Les récits des voyageurs apparaîtront ici."}
         />
       ) : null}
 
@@ -201,7 +200,6 @@ export default function Journal() {
       )}
 
       {scheduleError && <p role="status" className="text-sm text-muted">Le programme est momentanément indisponible. Les souvenirs restent consultables ici.</p>}
-      {canWrite && days.length > 0 && <div className="flex justify-center border-t border-line pt-6">{publishButton}</div>}
 
       {canWrite && composing && <FamilyUpdateComposer tripId={tripId} destination={trip.destination} startDate={trip.startDate} endDate={trip.endDate} userId={session.user.id} onClose={() => setComposing(false)} onPublished={addPublished} onQueued={() => { toast("Pas de réseau : votre souvenir est gardé sur cet appareil et partira dès le retour de la connexion.", { duration: 8000 }); void refreshPendingCount(); }} />}
     </section>

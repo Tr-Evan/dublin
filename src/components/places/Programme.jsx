@@ -17,9 +17,9 @@ export default function Programme({ schedule, loading, error, busy, onToggle }) 
 
   return (
     <section id="programme" aria-label="Programme" className="scroll-mt-24">
-      <SectionHeading eyebrow="Jour par jour" title="Le programme" description={onToggle ? "Planifiez une adresse depuis sa fiche, puis cochez-la une fois faite." : "Les activités prévues par les voyageurs."} />
+      <SectionHeading eyebrow="Jour par jour" title="Le programme" />
       {error && <p role="alert" className="mb-4 rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">{error}</p>}
-      {!days.length && !error && <EmptyState icon={CalendarDays} title={loading ? "Chargement du programme…" : "Rien de planifié pour le moment."} description={loading ? undefined : "Les activités datées apparaîtront ici."} />}
+      {!days.length && !error && <EmptyState icon={CalendarDays} title={loading ? "Chargement du programme…" : "Rien de planifié pour le moment."} />}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {days.map(([date, activities]) => (
           <Card key={date}>

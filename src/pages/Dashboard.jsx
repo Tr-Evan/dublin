@@ -7,6 +7,7 @@ import Landing from "../components/home/Landing";
 import TripsHub from "../components/home/TripsHub";
 import { supabase } from "../services/supabaseClient";
 import getErrorMessage from "../utils/getErrorMessage";
+import { isGuestUser } from "../utils/roles";
 
 function displayNameOf(user) {
   const metadata = user?.user_metadata ?? {};
@@ -75,7 +76,8 @@ export default function Dashboard() {
         loading={loading}
         error={error}
         onRetry={() => void loadTrips()}
-        onCreate={() => setCreating(true)}
+        // Un proche sans compte suit des voyages mais n'en crée pas (refusé aussi par la RLS).
+        onCreate={isGuestUser(session.user) ? undefined : () => setCreating(true)}
         displayName={displayNameOf(session.user)}
       />
       {creating && (

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Camera, ImagePlus, Images, Send } from "lucide-react";
+import { Camera, ImagePlus, Images, Send } from "lucide-react";
 import { publishFamilyUpdate } from "../../services/timelineService";
 import { clearJournalDraft, getJournalDraft, saveJournalDraft } from "../../services/journalDraftService";
 import getErrorMessage from "../../utils/getErrorMessage";
@@ -137,7 +137,7 @@ export default function FamilyUpdateComposer({ tripId, destination, startDate, e
       size="lg"
       eyebrow={`Journal de bord · ${destination}`}
       title="Publier un souvenir"
-      description="Visible par tous les membres du voyage, proches compris."
+      description="Visible par tous, proches compris."
       closeLabel="Fermer le formulaire"
     >
       <form onSubmit={(event) => void submit(event)} className="space-y-4 pb-24 sm:pb-2">
@@ -155,7 +155,7 @@ export default function FamilyUpdateComposer({ tripId, destination, startDate, e
         >
           <ImagePlus size={22} className="text-mint" />
           <span className="text-sm font-medium">{photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"} sélectionnée${photos.length === 1 ? "" : "s"}` : "Déposer des photos ici"}</span>
-          <span className="text-xs text-muted">{photos.length ? photos.map((photo) => photo.name).join(" · ") : "Jusqu'à 8 photos · 25 Mo maximum par photo · Allégées automatiquement"}</span>
+          <span className="text-xs text-muted">{photos.length ? photos.map((photo) => photo.name).join(" · ") : "Facultatif · 8 max · 25 Mo par photo"}</span>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <label htmlFor="gallery-upload" className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-line bg-elevated px-3 text-sm font-medium text-slate-200 transition hover:border-primary hover:text-fg">
@@ -169,9 +169,7 @@ export default function FamilyUpdateComposer({ tripId, destination, startDate, e
           <input className="hidden" type="file" accept="image/jpeg,image/png,image/webp" multiple id="gallery-upload" onChange={(event) => { setPhotoFiles(event.target.files); event.currentTarget.value = ""; }} />
           <input className="hidden" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" id="camera-upload" onChange={(event) => { setPhotoFiles(event.target.files); event.currentTarget.value = ""; }} />
         </div>
-        {!photos.length && <p className="flex items-center gap-2 text-xs text-muted"><CalendarDays size={14} className="text-mint" />Les photos sont facultatives : le souvenir peut aussi être publié sans image.</p>}
         {draftWarning && <p role="status" className="rounded-xl border border-amber-200/15 bg-amber-200/[0.05] p-3 text-xs text-amber-100">{draftWarning}</p>}
-        <p className="text-xs text-muted">Si vous fermez ce formulaire, votre brouillon vous attend tant que l'application reste ouverte.</p>
         {error && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{error}</p>}
         <div className="flex flex-wrap justify-end gap-3 border-t border-line pt-4">
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Annuler</Button>

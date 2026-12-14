@@ -10,3 +10,8 @@ export const ROLE_TONES = { admin: "primary", traveler: "ocean", relative: "neut
 export function canContribute(role) {
   return role === "admin" || role === "traveler";
 }
+
+/** Proche entré sans compte (session anonyme Supabase, pseudonyme seulement). */
+export function isGuestUser(user) {
+  return Boolean(user?.is_anonymous);
+}

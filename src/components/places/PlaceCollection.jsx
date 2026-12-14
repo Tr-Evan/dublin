@@ -39,7 +39,7 @@ export default function PlaceCollection({ kind, heading, loadingLabel, emptyLabe
           <Skeleton className="h-72 rounded-3xl" /><Skeleton className="h-72 rounded-3xl" />
         </LoadingState>
       )}
-      {!loading && !places.length && !error && <EmptyState icon={MapPin} title={emptyLabel} description={canWrite ? "Ajoutez la première adresse de ce voyage." : "Les voyageurs n'ont encore rien ajouté ici."} action={canWrite ? addButton : null} />}
+      {!loading && !places.length && !error && <EmptyState icon={MapPin} title={emptyLabel} description={canWrite ? undefined : "Les voyageurs n'ont encore rien ajouté."} />}
       <div className={`grid gap-4 ${gridClass}`}>
         {places.map((place, index) => (
           <motion.div key={place.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.05, 0.3) }} className="flex flex-col gap-2">

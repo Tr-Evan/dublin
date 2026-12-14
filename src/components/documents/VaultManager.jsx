@@ -8,6 +8,7 @@ import Badge from "../ui/Badge";
 import Button from "../ui/Button";
 import Card from "../ui/Card";
 import EmptyState from "../ui/EmptyState";
+import InfoTip from "../ui/InfoTip";
 import { Input } from "../ui/Field";
 import BoardingPass from "./BoardingPass";
 import DocumentFilePicker from "./DocumentFilePicker";
@@ -101,13 +102,15 @@ export default function VaultManager() {
 
   return (
     <div className="space-y-8">
-      <Alert>Ajoutez une photo ou une capture d'écran de vos billets (15 Mo maximum) : HeyHans l'allège automatiquement. Pour un billet PDF, une capture d'écran suffit.</Alert>
-      {vault.offline && <Alert tone="warning" icon={WifiOff}>Pas de réseau : les documents enregistrés sur cet appareil restent consultables. L'ajout et la suppression reviendront avec la connexion.</Alert>}
+      {vault.offline && <Alert tone="warning" icon={WifiOff}>Hors ligne : ajout et suppression indisponibles.</Alert>}
       {vault.offlineWarning && <Alert tone="warning">{vault.offlineWarning}</Alert>}
       {vault.error && <Alert tone="error">{vault.error}</Alert>}
 
       <section>
-        <h2 className="mb-4 text-xl font-semibold text-fg">Billets aller & retour</h2>
+        <div className="mb-4 flex items-center gap-1">
+          <h2 className="text-xl font-semibold text-fg">Billets aller & retour</h2>
+          <InfoTip label="Formats acceptés">Photo ou capture d'écran, 15 Mo maximum, allégée automatiquement. Pour un billet PDF, faites une capture d'écran.</InfoTip>
+        </div>
         <div className="grid gap-4 md:grid-cols-2">
           {vault.documentSlots.map((slot) => {
             const existing = vault.documents.find((document) => document.slot_key === slot.key)

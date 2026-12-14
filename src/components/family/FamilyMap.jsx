@@ -7,6 +7,7 @@ import { supabase } from "../../services/supabaseClient";
 import { removeTripChangesChannel, subscribeToTripChanges } from "../../services/realtimeService";
 import getErrorMessage from "../../utils/getErrorMessage";
 import Badge from "../ui/Badge";
+import InfoTip from "../ui/InfoTip";
 
 const liveThresholdMs = 5 * 60_000;
 
@@ -111,14 +112,17 @@ export default function FamilyMap() {
     <section aria-label="Carte des voyageurs" className="glass-card overflow-hidden rounded-3xl">
       <div className="flex items-start justify-between gap-4 p-5 sm:p-6">
         <div>
-          <h3 className="text-xl font-semibold text-fg">Où sont les voyageurs ?</h3>
+          <div className="flex items-center gap-1">
+            <h2 className="text-xl font-semibold text-fg">Où sont les voyageurs ?</h2>
+            <InfoTip label="Confidentialité des positions">Positions arrondies à environ 100 m, visibles des seuls membres du voyage, proches compris. Le partage est désactivé par défaut ; un proche ne partage jamais la sienne.</InfoTip>
+          </div>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#22c55e]" />En direct (moins de 5 min)</span>
-            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#94a3b8]" />Dernière position connue</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#22c55e]" />En direct (&lt; 5 min)</span>
+            <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#94a3b8]" />Dernière connue</span>
           </p>
         </div>
         <Badge tone={hasLiveLocation ? "mint" : "neutral"} icon={hasLiveLocation ? Radio : MapPin}>
-          {loading ? "Connexion…" : hasLiveLocation ? "Au moins un voyageur en direct" : locations.length ? "Dernières positions" : "Aucune position"}
+          {loading ? "Connexion…" : hasLiveLocation ? "En direct" : locations.length ? "Dernières positions" : "Aucune position"}
         </Badge>
       </div>
       {error && <p role="alert" className="mx-5 mb-4 rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200 sm:mx-6">{error}</p>}
@@ -173,7 +177,6 @@ export default function FamilyMap() {
         <div className="mx-5 mb-5 rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-6 text-center sm:mx-6">
           <MapPin size={23} className="mx-auto text-mint" />
           <p className="mt-3 text-sm font-medium text-white">{loading ? "Chargement des positions…" : "Aucune position enregistrée"}</p>
-          <p className="mt-1 text-xs leading-5 text-muted">Les voyageurs apparaîtront ici dès qu'ils partageront leur position.</p>
         </div>
       )}
     </section>

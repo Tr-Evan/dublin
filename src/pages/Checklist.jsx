@@ -78,7 +78,7 @@ export default function Checklist() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
-      <PageHeader eyebrow="Avant le départ" icon={ListChecks} title="Liste de départ" description="Les essentiels à acheter et à emporter, dans une liste partagée entre voyageurs.">
+      <PageHeader eyebrow="Avant le départ" icon={ListChecks} title="Liste de départ">
         <div className="mt-6 flex items-center gap-4">
           <div role="progressbar" aria-label="Préparatifs terminés" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="h-2.5 flex-1 overflow-hidden rounded-full bg-line-strong">
             <motion.div className="h-full rounded-full bg-primary" initial={false} animate={{ width: `${progress}%` }} />
@@ -104,7 +104,7 @@ export default function Checklist() {
           <Skeleton className="h-16 rounded-2xl" /><Skeleton className="h-16 rounded-2xl" /><Skeleton className="h-16 rounded-2xl" />
         </LoadingState>
       ) : !items.length ? (
-        <EmptyState icon={ListChecks} title="La liste est vide pour le moment." description={canWrite ? "Ajoutez le premier indispensable du voyage." : "Les voyageurs n'ont encore rien ajouté."} />
+        <EmptyState icon={ListChecks} title="La liste est vide pour le moment." description={canWrite ? undefined : "Les voyageurs n'ont encore rien ajouté."} />
       ) : groups.map((group) => (
         <section key={group.key}>
           <h2 className="mb-3 text-xl font-semibold text-fg">{group.title} <span className="font-sans text-sm font-medium text-muted">{group.entries.length}</span></h2>

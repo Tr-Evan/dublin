@@ -64,13 +64,16 @@ export default function Dock() {
               </Link>
             );
           })}
-          <button type="button" aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen(true)} className={cn(itemClass, moreActive || moreOpen ? "text-primary" : "text-muted hover:text-fg")}>
-            <DockItemContent icon={Grid2x2} label="Plus" active={moreActive} indicatorId={indicatorId} />
-          </button>
+          {/* Vue « proche » : aucun outil secondaire, donc pas de menu « Plus ». */}
+          {more.length > 0 && (
+            <button type="button" aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen(true)} className={cn(itemClass, moreActive || moreOpen ? "text-primary" : "text-muted hover:text-fg")}>
+              <DockItemContent icon={Grid2x2} label="Plus" active={moreActive} indicatorId={indicatorId} />
+            </button>
+          )}
         </div>
       </nav>
 
-      <Modal open={moreOpen} onClose={() => setMoreOpen(false)} placement="dock" title="Plus d'outils" closeLabel="Fermer le menu">
+      {more.length > 0 && <Modal open={moreOpen} onClose={() => setMoreOpen(false)} placement="dock" title="Plus d'outils" closeLabel="Fermer le menu">
         <ul className="-mx-2 space-y-1">
           {more.map(({ key, to, label, description, icon, isActive }) => (
             <li key={key}>
@@ -80,7 +83,7 @@ export default function Dock() {
             </li>
           ))}
         </ul>
-      </Modal>
+      </Modal>}
     </>
   );
 }

@@ -6,7 +6,7 @@ import Drawer from "../../ui/Drawer";
 
 export default function CustomizeDrawer({ open, onClose, widgets, hidden, onMove, onToggle, onReset }) {
   return (
-    <Drawer open={open} onClose={onClose} eyebrow="Accueil" title="Personnaliser l'accueil" description="Réordonnez ou masquez les blocs. Ce réglage est propre à cet appareil et à ce voyage.">
+    <Drawer open={open} onClose={onClose} eyebrow="Accueil" title="Personnaliser l'accueil" description="Réglage propre à cet appareil.">
       <ol className="space-y-2">
         {widgets.map(({ id, label, icon: Icon }, index) => {
           const isHidden = hidden.includes(id);

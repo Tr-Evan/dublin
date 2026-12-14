@@ -148,12 +148,12 @@ function TripSettings({ tripContext }) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
-      <SectionHeading eyebrow="Organisateur" title="Paramètres du voyage" description={`Réglages de « ${trip.title} ». Seul l'organisateur y a accès.`} />
+      <SectionHeading eyebrow="Organisateur" title="Paramètres du voyage" description={trip.title} />
 
       <TripPlanStatus />
 
       <Card padding="lg" className="space-y-4">
-        <div><h2 className="text-lg font-semibold text-fg">Informations et apparence</h2><p className="mt-1 text-sm leading-6 text-muted">Destination, dates, hébergement, voyageurs, mobilité, couleur et thème.</p></div>
+        <h2 className="text-lg font-semibold text-fg">Informations et apparence</h2>
         <div className="flex flex-wrap gap-2">
           <Button type="button" icon={Pencil} disabled={deleting} onClick={() => setEditingTrip(0)}>Modifier le voyage</Button>
           <Button type="button" variant="secondary" icon={BedDouble} disabled={deleting} onClick={() => setEditingTrip(1)}>{trip.hasAccommodation ? "Hébergement" : "Ajouter l'hébergement"}</Button>
@@ -161,8 +161,7 @@ function TripSettings({ tripContext }) {
       </Card>
 
       <section aria-labelledby="content-title">
-        <h2 id="content-title" className="text-lg font-semibold text-fg">Gérer le contenu</h2>
-        <p className="mb-4 mt-1 text-sm text-muted">Chaque ajout se fait désormais directement dans sa rubrique.</p>
+        <h2 id="content-title" className="mb-4 text-lg font-semibold text-fg">Gérer le contenu</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <ShortcutLink to={`${base}/explorer`} icon={Compass} title="Explorer & Programme" description="Adresses et planning" />
           <ShortcutLink to={`${base}/family`} icon={Users} title="Carnet & Proches" description="Journal de bord et position en direct" />
@@ -173,7 +172,7 @@ function TripSettings({ tripContext }) {
       </section>
 
       <Card padding="lg" className="space-y-4">
-        <div><h2 className="text-lg font-semibold text-fg">Supprimer le voyage</h2><p className="mt-1 text-sm leading-6 text-muted">Efface définitivement le voyage, ses photos et ses documents pour tous les membres.</p></div>
+        <div><h2 className="text-lg font-semibold text-fg">Supprimer le voyage</h2><p className="mt-1 text-sm leading-6 text-muted">Définitif, photos et documents compris, pour tous les membres.</p></div>
         {error && <p role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">{error}</p>}
         <Button type="button" variant="danger" icon={Trash2} loading={deleting} onClick={() => void removeTrip()}>{deleting ? "Suppression…" : "Supprimer le voyage"}</Button>
       </Card>
@@ -192,15 +191,8 @@ export default function Admin() {
   if (!hasSupabaseConfig) return <Card padding="lg" className="mx-auto max-w-xl"><h1 className="text-2xl font-semibold text-fg">Configurez Supabase</h1><p className="mt-3 text-sm leading-6 text-muted">Créez un fichier .env à partir de .env.example, renseignez l'URL du projet et sa clé anon, puis exécutez supabase/schema.sql.</p></Card>;
   if (auth.loading) return <div className="flex items-center justify-center gap-3 py-24 text-sm text-slate-300"><LoaderCircle size={19} className="animate-spin text-mint" />Vérification de la session…</div>;
   if (!auth.session) return <AuthForm mode={mode} onModeChange={(next) => setSearchParams(next === "signup" ? { mode: next } : {}, { replace: true })} onSignIn={auth.signIn} authError={auth.error} />;
-  // Inscription sans confirmation d'e-mail : la session est ouverte, direction les voyages.
-  if (mode === "signup" && !tripContext) return <Navigate to="/" replace />;
-  if (!tripContext) {
-    return (
-      <div className="mx-auto max-w-xl">
-        <Card padding="lg" className="space-y-3"><h1 className="text-2xl font-semibold text-fg">Vous êtes connecté</h1><p className="text-sm leading-6 text-muted">Les paramètres d'un voyage s'ouvrent depuis ce voyage.</p><Button as={Link} to="/">Voir mes voyages</Button></Card>
-      </div>
-    );
-  }
+  // Connexion ou inscription réussie sur `/admin` : direction la liste des voyages.
+  if (!tripContext) return <Navigate to="/" replace />;
   // Ancien lien de l'espace d'édition : les voyageurs sont envoyés là où l'édition se fait désormais.
   if (tripContext.role !== "admin") return <Navigate to={`/trip/${tripContext.tripId}/explorer`} replace />;
   return <TripSettings key={tripContext.tripId} tripContext={tripContext} />;

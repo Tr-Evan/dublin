@@ -1,7 +1,8 @@
 import cn from "./cn";
+import InfoTip from "./InfoTip";
 
 /** En-tête éditorial d'un écran : surtitre, titre serif, chapeau et actions principales. */
-export default function PageHeader({ eyebrow, icon: Icon, title, description, actions, children, className = "" }) {
+export default function PageHeader({ eyebrow, icon: Icon, title, description, info, actions, children, className = "" }) {
   return (
     <header className={cn("hero-panel rounded-[2rem] p-6 sm:p-9", className)}>
       <div className="flex flex-wrap items-end justify-between gap-5">
@@ -12,7 +13,10 @@ export default function PageHeader({ eyebrow, icon: Icon, title, description, ac
               {eyebrow}
             </p>
           )}
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-fg sm:text-5xl">{title}</h1>
+          <div className="mt-3 flex items-center gap-2">
+            <h1 className="min-w-0 text-3xl font-semibold tracking-tight text-fg sm:text-5xl">{title}</h1>
+            {info && <InfoTip>{info}</InfoTip>}
+          </div>
           {description && <p className="mt-3 text-sm leading-6 text-muted sm:text-base">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}

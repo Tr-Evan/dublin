@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BedDouble, Check, Copy, Footprints, MapPinned, Navigation, Plus } from "lucide-react";
+import { BedDouble, Check, Copy, Footprints, Navigation, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 import useTripCoordinates from "../../../hooks/useTripCoordinates";
 import { findHotelPhoto, readCachedHotelPhoto } from "../../../services/hotelPhotoService";
@@ -97,7 +97,7 @@ function StayDetails({ trip, meters }) {
   );
 }
 
-function HotelCard({ trip }) {
+function HotelCard({ trip, stageCaption = "" }) {
   const city = trip.destinationPlace?.city || trip.destination.split(",")[0].trim();
   const [photo, discardPhoto] = useHotelPhoto(trip, city);
   const trips = useMemo(() => [trip], [trip]);
@@ -109,16 +109,13 @@ function HotelCard({ trip }) {
   const address = trip.accommodationName ? trip.accommodationAddress : "";
   const place = [trip.accommodationName, trip.accommodationAddress || trip.destination].filter(Boolean).join(", ");
 
-  const searchUrl = new URL("https://www.google.com/maps/search/");
-  searchUrl.search = new URLSearchParams({ api: "1", query: place });
   const directionsUrl = new URL("https://www.google.com/maps/dir/");
   directionsUrl.search = new URLSearchParams({ api: "1", destination: place });
 
   const actions = (
     <div className="grid grid-cols-2 gap-2">
-      <Button as="a" href={directionsUrl.href} target="_blank" rel="noreferrer" size="sm" icon={Navigation} iconPosition="start" className="col-span-2 w-full">Itinéraire</Button>
+      <Button as="a" href={directionsUrl.href} target="_blank" rel="noreferrer" size="sm" icon={Navigation} iconPosition="start" className="w-full">Itinéraire</Button>
       <CopyButton text={trip.accommodationAddress || place} />
-      <Button as="a" href={searchUrl.href} target="_blank" rel="noreferrer" variant="secondary" size="sm" icon={MapPinned} iconPosition="start" className="w-full">Google Maps</Button>
     </div>
   );
 
@@ -133,7 +130,7 @@ function HotelCard({ trip }) {
               {photo.credit || "Wikimedia Commons"}
             </a>
             <div className="absolute inset-x-0 bottom-0 p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/75">Votre hébergement</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/75">{stageCaption ? `Hébergement · ${stageCaption}` : "Votre hébergement"}</p>
               <h2 className="mt-1 break-words font-display text-2xl font-semibold leading-tight text-white">{name}</h2>
             </div>
           </div>
@@ -154,6 +151,7 @@ function HotelCard({ trip }) {
           </div>
           <div className="flex min-w-0 flex-col justify-center gap-3 border-t border-line p-5 md:flex-1 md:border-l md:border-t-0 lg:flex-none lg:border-l-0 lg:border-t">
             <div className="min-w-0">
+              {stageCaption && <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{stageCaption}</p>}
               <h2 className="break-words font-display text-2xl font-semibold leading-tight text-fg">{name}</h2>
               {address && <p className="mt-1.5 break-words text-xs leading-5 text-muted">{address}</p>}
             </div>
@@ -166,15 +164,18 @@ function HotelCard({ trip }) {
   );
 }
 
-/** Carte « hôtel » de l'accueil : fiche de l'hébergement, sinon invitation à l'ajouter (organisateur). */
-export default function HotelTile({ trip, hasHotel }) {
-  if (hasHotel) return <HotelCard trip={trip} />;
+/**
+ * Carte « hôtel » de l'accueil : fiche de l'hébergement, sinon invitation à l'ajouter (organisateur).
+ * Road trip : `trip` porte l'hébergement et les dates de l'étape en cours, que `stageCaption` nomme.
+ */
+export default function HotelTile({ trip, hasHotel, stageCaption = "" }) {
+  if (hasHotel) return <HotelCard trip={trip} stageCaption={stageCaption} />;
 
   return (
     <Card as="section" aria-label="Ajouter l'hébergement" className="flex h-full min-w-0 flex-col items-center justify-center gap-3 !border-dashed text-center">
       <span aria-hidden="true" className="grid h-14 w-14 place-items-center rounded-2xl bg-primary-soft text-primary"><BedDouble size={26} /></span>
+      {stageCaption && <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{stageCaption}</p>}
       <h2 className="text-lg font-semibold text-fg">Où dormez-vous ?</h2>
-      <p className="max-w-xs text-sm leading-6 text-muted">Ajoutez votre hôtel : photo, itinéraire et distances depuis votre porte.</p>
       <Button as={Link} to={`/trip/${trip.id}/admin?edit=accommodation`} icon={Plus} iconPosition="start">Ajouter mon hôtel</Button>
     </Card>
   );

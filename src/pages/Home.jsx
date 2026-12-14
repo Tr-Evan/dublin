@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { SlidersHorizontal } from "lucide-react";
 import { useAdminAuth } from "../auth/AdminAuth";
@@ -24,6 +24,7 @@ import useHomeLayout from "../hooks/useHomeLayout";
 import useLatestMemory from "../hooks/useLatestMemory";
 import useNow from "../hooks/useNow";
 import useSchedule from "../hooks/useSchedule";
+import useTripStages from "../hooks/useTripStages";
 import useTripWeather from "../hooks/useTripWeather";
 import { getTripStatus, todayISO } from "../utils/tripStatus";
 
@@ -57,7 +58,24 @@ export default function Home() {
     Object.assign(large.spans, layoutSegment.spans);
     layoutSegment.tall.forEach((id) => large.tall.add(id));
   }
-  const hasHotel = trip.hasAccommodation && Boolean(trip.accommodationName || trip.accommodationAddress);
+  // Road trip : l'hébergement affiché est celui de l'étape en cours (sinon la première), avec ses dates.
+  const { stages, activeStage, isMultiStage } = useTripStages();
+  const stay = useMemo(() => (isMultiStage && activeStage ? {
+    ...trip,
+    destination: activeStage.destination || trip.destination,
+    destinationPlace: activeStage.index === 0 ? trip.destinationPlace : null,
+    destination_lat: activeStage.destinationLat ?? (activeStage.index === 0 ? trip.destination_lat : null),
+    destination_lng: activeStage.destinationLng ?? (activeStage.index === 0 ? trip.destination_lng : null),
+    hasAccommodation: activeStage.hasAccommodation,
+    accommodationName: activeStage.accommodationName,
+    accommodationAddress: activeStage.accommodationAddress,
+    accommodationLat: activeStage.accommodationLat,
+    accommodationLng: activeStage.accommodationLng,
+    start_date: activeStage.startDate || trip.start_date,
+    end_date: activeStage.endDate || trip.end_date,
+  } : trip), [trip, isMultiStage, activeStage]);
+  const stageCaption = isMultiStage && activeStage ? `Étape ${activeStage.index + 1} sur ${stages.length} · ${activeStage.city}` : "";
+  const hasHotel = stay.hasAccommodation && Boolean(stay.accommodationName || stay.accommodationAddress);
   // Sans hébergement, seul l'organisateur peut en ajouter un : les autres ont le Hero en pleine largeur.
   const showHotel = hasHotel || role === "admin";
 
@@ -79,11 +97,11 @@ export default function Home() {
         </div>
         {showHotel && (
           <div className="min-w-0 lg:col-span-2">
-            <HotelTile trip={trip} hasHotel={hasHotel} />
+            <HotelTile trip={stay} hasHotel={hasHotel} stageCaption={stageCaption} />
           </div>
         )}
       </div>
-      <TripPlanStatus />
+      <TripPlanStatus retryable={!shown.some((widget) => widget.id === "recommendations")} />
 
       <div className="flex justify-end">
         <Button type="button" variant="ghost" size="sm" icon={SlidersHorizontal} iconPosition="start" aria-haspopup="dialog" onClick={() => setCustomizing(true)}>

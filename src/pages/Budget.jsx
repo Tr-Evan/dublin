@@ -173,7 +173,7 @@ export default function Budget() {
       <Card as="section" padding="lg" className="mx-auto max-w-2xl">
         <Badge tone="neutral" icon={Wallet}>Réservé aux voyageurs</Badge>
         <h1 className="mt-4 text-2xl font-semibold text-fg">Budget privé</h1>
-        <p className="mt-2 text-sm leading-6 text-muted">Les dépenses et les remboursements sont réservés à l'organisateur et aux voyageurs.</p>
+        <p className="mt-2 text-sm leading-6 text-muted">Réservé à l'organisateur et aux voyageurs.</p>
       </Card>
     );
   }
@@ -182,7 +182,7 @@ export default function Budget() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
-      <PageHeader eyebrow="Budget du voyage" icon={Wallet} title="Les comptes du voyage" description="Qui a avancé quoi, et comment remettre les compteurs à zéro." actions={canWrite ? addButton : null} />
+      <PageHeader eyebrow="Budget du voyage" icon={Wallet} title="Les comptes du voyage" info="Visible par l'organisateur et les voyageurs, jamais par les proches. Les dépenses partagées sont divisées entre voyageurs." actions={canWrite ? addButton : null} />
 
       {error && !adding && <Alert tone="error">{error}</Alert>}
 
@@ -212,7 +212,7 @@ export default function Budget() {
                 <div className="mt-auto pt-4">
                   {settlement.debtor === currentUserId && canWrite
                     ? <Button type="button" icon={ArrowLeftRight} iconPosition="start" loading={settling} onClick={() => void settleUp()}>{settling ? "Enregistrement…" : "Marquer comme remboursé"}</Button>
-                    : <p className="text-xs text-muted">{nameOf(settlement.debtor)} enregistre le remboursement depuis son compte.</p>}
+                    : <p className="text-xs text-muted">Remboursement à noter par {nameOf(settlement.debtor)}.</p>}
                 </div>
               </>
             ) : <p className="mt-3 font-display text-2xl font-semibold text-emerald-300">{settlement.message}</p>}
@@ -264,7 +264,7 @@ export default function Budget() {
                 </li>
               ))}
             </Card>
-          ) : <EmptyState className="mt-4" icon={ReceiptEuro} title="Aucune dépense pour le moment." description="La première dépense ouvrira les comptes du voyage." action={canWrite ? addButton : null} />}
+          ) : <EmptyState className="mt-4" icon={ReceiptEuro} title="Aucune dépense pour le moment." />}
       </section>
 
       {canWrite && (

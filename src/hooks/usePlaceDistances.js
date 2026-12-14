@@ -10,13 +10,25 @@ const REQUEST_GAP_MS = 250;
 
 /**
  * Position des adresses et distance depuis l'hébergement.
+ * `stage` (voyage multi-étapes) : distances depuis l'hébergement de cette étape, géocodage centré
+ * sur sa ville ; sinon l'hébergement et la destination du voyage.
  * Le géocodage ne démarre que si l'hébergement est géolocalisé, ou si `locate` (vue carte) le demande.
  */
-export default function usePlaceDistances(places, { locate = false } = {}) {
+export default function usePlaceDistances(places, { locate = false, stage = null } = {}) {
   const { trip } = useTrip();
-  const trips = useMemo(() => (trip ? [trip] : []), [trip]);
-  const destination = useTripCoordinates(trips)[trip?.id] ?? null;
-  const hotelPoint = trip?.hasAccommodation ? toCoordinates(trip.accommodationLat, trip.accommodationLng) : null;
+  const stageId = stage?.id ?? null;
+  const stageDestination = stage?.destination ?? "";
+  const stageLat = stage?.destinationLat ?? null;
+  const stageLng = stage?.destinationLng ?? null;
+  // Pseudo-voyage centré sur la ville de l'étape, pour le géocodage de destination partagé.
+  const area = useMemo(() => (stage
+    ? { id: stageId ?? trip?.id, destination: stageDestination, destination_lat: stageLat, destination_lng: stageLng }
+    : trip), [Boolean(stage), stageId, stageDestination, stageLat, stageLng, trip]);
+  const trips = useMemo(() => (area ? [area] : []), [area]);
+  const destination = useTripCoordinates(trips)[area?.id] ?? null;
+  const hotelPoint = stage
+    ? stage.hasAccommodation ? toCoordinates(stage.accommodationLat, stage.accommodationLng) : null
+    : trip?.hasAccommodation ? toCoordinates(trip.accommodationLat, trip.accommodationLng) : null;
   const hotelKey = hotelPoint ? `${hotelPoint.lat},${hotelPoint.lng}` : "";
   const nearPoint = hotelPoint ?? destination;
   const nearKey = nearPoint ? `${nearPoint.lat},${nearPoint.lng}` : "";

@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import {
-  Baby, BedDouble, Bike, CalendarDays, Car, Check, CircleAlert, Footprints, Heart, Landmark, MapPin, Martini, Minus,
-  Moon, Pipette, Plus, Sparkles, Sun, TrainFront, TramFront, Trees, User, Users, UtensilsCrossed,
+  ArrowDown, ArrowUp, Baby, BedDouble, Bike, CalendarDays, Car, Check, CircleAlert, Footprints, Heart, Landmark, MapPin, Martini, Minus,
+  Moon, Pipette, Plus, Route, Sparkles, Sun, TrainFront, TramFront, Trash2, Trees, User, Users, UtensilsCrossed,
 } from "lucide-react";
 import { Input } from "../ui/Field";
 import Tabs from "../ui/Tabs";
@@ -159,7 +159,7 @@ export function DestinationStep({ form, update, errors, suggestedTitle }) {
           error={errors.destination}
           hint={located
             ? `Destination localisée${form.destinationPlace?.region ? ` · ${form.destinationPlace.region}` : ""}`
-            : "Choisissez une suggestion pour localiser la ville (météo, carte et recommandations)."}
+            : "Choisissez une suggestion pour localiser la ville."}
           fetcher={fetchDestinations}
           toOption={(place) => ({ primary: place.city, secondary: [place.region, place.country].filter(Boolean).join(", "), icon: MapPin })}
           onChange={(text) => update({ destination: text, destinationPlace: null, destinationLat: null, destinationLng: null })}
@@ -186,8 +186,8 @@ export function DestinationStep({ form, update, errors, suggestedTitle }) {
             ))}
           </div>
         )}
-        <p aria-live="polite" className={cn("text-sm font-medium", duration ? "text-primary" : "text-muted")}>
-          {duration ? `Durée : ${duration}` : "La durée s'affichera une fois les dates choisies."}
+        <p aria-live="polite" className="text-sm font-medium text-primary">
+          {duration ? `Durée : ${duration}` : ""}
         </p>
       </StepSection>
 
@@ -216,7 +216,7 @@ export function DestinationStep({ form, update, errors, suggestedTitle }) {
 
 /** Interrupteur de la génération automatique (lieux réels, photos, trajets) à l'enregistrement. */
 function AutoPlanSwitch({ form, update, isEditing }) {
-  const anchor = form.hasAccommodation ? "l'hébergement" : "la destination";
+  const anchor = form.multiStage ? "chaque hébergement" : form.hasAccommodation ? "l'hébergement" : "la destination";
   return (
     <button
       type="button"
@@ -233,10 +233,12 @@ function AutoPlanSwitch({ form, update, isEditing }) {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-fg">
-          {isEditing ? `Actualiser les suggestions si ${anchor} change` : `Suggérer des lieux autour de ${anchor}`}
+          {isEditing
+            ? form.multiStage ? "Actualiser les suggestions des étapes ajoutées ou modifiées" : `Actualiser les suggestions si ${anchor} change`
+            : `Suggérer des lieux autour de ${anchor}`}
         </span>
         <span className="mt-0.5 block text-xs leading-5 text-muted">
-          Restaurants, visites et sorties avec photos, prix indicatifs et temps de trajet. La recherche démarre à l'enregistrement, sans vous faire attendre.
+          {form.multiStage ? "Restos, visites et sorties, étape par étape, cherchés en arrière-plan." : "Restos, visites et sorties, cherchés en arrière-plan."}
         </span>
       </span>
       <span aria-hidden="true" className={cn("relative h-6 w-11 shrink-0 rounded-full transition", form.autoPlan ? "bg-primary" : "bg-line-strong")}>
@@ -246,7 +248,146 @@ function AutoPlanSwitch({ form, update, isEditing }) {
   );
 }
 
-export function AccommodationStep({ form, update, errors, isEditing = false }) {
+/* ── Road trip : étapes successives ────────────────────────────────────────── */
+
+function IconButton({ icon: Icon, label, ...props }) {
+  return (
+    <button type="button" aria-label={label} title={label} className="grid h-9 w-9 place-items-center rounded-xl border border-line bg-surface text-muted transition hover:border-line-strong hover:text-fg disabled:cursor-not-allowed disabled:opacity-40" {...props}>
+      <Icon size={15} aria-hidden="true" />
+    </button>
+  );
+}
+
+/** Option discrète du mode « un seul logement » : passer en road trip. */
+function MultiStageToggle({ onEnable, loading }) {
+  return (
+    <button
+      type="button"
+      onClick={onEnable}
+      disabled={loading}
+      className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-line p-3 text-left transition duration-200 hover:border-primary hover:bg-primary-soft disabled:cursor-wait disabled:opacity-60"
+    >
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface text-primary"><Route size={18} aria-hidden="true" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-fg">{loading ? "Chargement des étapes…" : "Plusieurs étapes ou logements ?"}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-muted">Road trip, séjour en plusieurs villes : un hébergement et des suggestions par étape.</span>
+      </span>
+      <Plus size={16} aria-hidden="true" className="shrink-0 text-muted" />
+    </button>
+  );
+}
+
+function StageCard({ form, stage, index, count, errors = {}, actions }) {
+  const fetchDestinations = useCallback((query, signal) => searchDestinations(query, signal), []);
+  const stageLocated = stage.destinationLat != null && stage.destinationLng != null;
+  // Hébergement cherché autour de la ville de l'étape, sinon de la destination du voyage.
+  const nearLat = stageLocated ? stage.destinationLat : form.destinationLat;
+  const nearLng = stageLocated ? stage.destinationLng : form.destinationLng;
+  const fetchAccommodations = useCallback(
+    (query, signal) => searchAccommodations(query, { near: nearLat != null && nearLng != null ? { lat: nearLat, lng: nearLng } : null, signal }),
+    [nearLat, nearLng],
+  );
+  const city = stage.destination.split(",")[0].trim();
+  const hasAccommodation = Boolean(stage.accommodationName.trim() || stage.accommodationAddress.trim());
+  const accommodationLocated = stage.accommodationLat != null && stage.accommodationLng != null;
+  const duration = formatDuration(stage.startDate, stage.endDate);
+  const number = index + 1;
+  const update = (patch) => actions.updateStage(index, patch);
+
+  return (
+    <li className="space-y-4 rounded-2xl border border-line bg-elevated p-4">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{number}</span>
+          <span className="truncate text-sm font-semibold text-fg">Étape {number}{city ? ` · ${city}` : ""}</span>
+          {duration && <span className="hidden shrink-0 text-xs text-muted sm:inline">{duration}</span>}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <IconButton icon={ArrowUp} label={`Avancer l'étape ${number}`} disabled={index === 0} onClick={() => actions.moveStage(index, -1)} />
+          <IconButton icon={ArrowDown} label={`Reculer l'étape ${number}`} disabled={index === count - 1} onClick={() => actions.moveStage(index, 1)} />
+          <IconButton icon={Trash2} label={`Supprimer l'étape ${number}`} disabled={count <= 1} onClick={() => actions.removeStage(index)} />
+        </div>
+      </div>
+
+      <PlaceAutocomplete
+        label="Ville ou région de l'étape"
+        icon={MapPin}
+        required
+        maxLength={120}
+        placeholder="Ex. Galway, Kyoto, Côte d'Azur…"
+        value={stage.destination}
+        error={errors.destination}
+        hint={stageLocated ? "Étape localisée." : "Choisissez une suggestion pour localiser l'étape."}
+        fetcher={fetchDestinations}
+        toOption={(place) => ({ primary: place.city, secondary: [place.region, place.country].filter(Boolean).join(", "), icon: MapPin })}
+        onChange={(text) => update({ destination: text, destinationLat: null, destinationLng: null })}
+        onSelect={(place) => update({ destination: [place.city, place.country].filter(Boolean).join(", "), destinationLat: place.lat, destinationLng: place.lng })}
+      />
+
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-3">
+          <Input label="Arrivée" icon={CalendarDays} type="date" required value={stage.startDate} min={form.startDate || undefined} max={stage.endDate || form.endDate || undefined} onChange={(event) => update({ startDate: event.target.value })} />
+          <Input label="Départ" icon={CalendarDays} type="date" required value={stage.endDate} min={stage.startDate || form.startDate || undefined} max={form.endDate || undefined} onChange={(event) => update({ endDate: event.target.value })} />
+        </div>
+        <FieldError>{errors.dates}</FieldError>
+      </div>
+
+      <PlaceAutocomplete
+        label="Hébergement de l'étape"
+        icon={BedDouble}
+        minLength={3}
+        maxLength={200}
+        placeholder={city ? `Ex. un hôtel, une rue à ${city}…` : "Ex. Hôtel des Arts, 12 rue…"}
+        value={stage.accommodationName}
+        hint="Facultatif : sans hébergement, les suggestions se centrent sur la ville."
+        emptyLabel="Aucune suggestion : gardez votre saisie et complétez l'adresse ci-dessous."
+        fetcher={fetchAccommodations}
+        toOption={(place) => ({ primary: place.name, secondary: place.address, icon: place.isLodging ? BedDouble : MapPin })}
+        onChange={(text) => update({ accommodationName: text, accommodationLat: null, accommodationLng: null })}
+        onSelect={(place) => update({ accommodationName: place.name, accommodationAddress: place.address, accommodationLat: place.lat, accommodationLng: place.lng })}
+      />
+      <Input
+        label="Adresse de l'hébergement"
+        icon={MapPin}
+        maxLength={400}
+        placeholder="Numéro, rue, code postal, ville"
+        value={stage.accommodationAddress}
+        onChange={(event) => update({ accommodationAddress: event.target.value, accommodationLat: null, accommodationLng: null })}
+      />
+      {hasAccommodation && (
+        <p className={cn("flex items-start gap-2 rounded-2xl border p-3 text-xs leading-5", accommodationLocated ? "border-primary/30 bg-primary-soft text-fg" : "border-line bg-surface text-muted")}>
+          {accommodationLocated ? <Check size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" /> : <MapPin size={15} aria-hidden="true" className="mt-0.5 shrink-0" />}
+          {accommodationLocated ? "Hébergement localisé : les trajets de l'étape partiront d'ici." : "Non localisé : choisissez une suggestion pour le placer sur la carte."}
+        </p>
+      )}
+    </li>
+  );
+}
+
+function StagesEditor({ form, errors, actions }) {
+  const count = form.stages.length;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/30 bg-primary-soft p-3">
+        <span className="flex items-center gap-2 text-sm font-semibold text-fg"><Route size={17} aria-hidden="true" className="text-primary" />Road trip · {count} étape{count > 1 ? "s" : ""}</span>
+        <button type="button" onClick={() => actions.setMultiStage(false)} className="text-xs font-semibold text-primary underline-offset-4 hover:underline">Revenir à un seul logement</button>
+      </div>
+      <ol className="space-y-3" aria-label="Étapes du voyage">
+        {form.stages.map((stage, index) => (
+          <StageCard key={stage.key} form={form} stage={stage} index={index} count={count} errors={errors.stages?.[index]} actions={actions} />
+        ))}
+      </ol>
+      <FieldError>{errors.stagesGlobal}</FieldError>
+      {count < actions.max && (
+        <button type="button" onClick={actions.addStage} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line text-sm font-semibold text-primary transition hover:border-primary hover:bg-primary-soft">
+          <Plus size={16} aria-hidden="true" />Ajouter une étape
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function AccommodationStep({ form, update, errors, isEditing = false, stageActions = null }) {
   const near = form.destinationLat != null && form.destinationLng != null ? { lat: form.destinationLat, lng: form.destinationLng } : null;
   const nearLat = near?.lat;
   const nearLng = near?.lng;
@@ -256,6 +397,18 @@ export function AccommodationStep({ form, update, errors, isEditing = false }) {
   );
   const located = form.accommodationLat != null && form.accommodationLng != null;
   const city = form.destinationPlace?.city || form.destination.split(",")[0].trim();
+
+  if (form.multiStage && stageActions) {
+    return (
+      <div className="space-y-6">
+        <StagesEditor form={form} errors={errors} actions={stageActions} />
+        <AutoPlanSwitch form={form} update={update} isEditing={isEditing} />
+      </div>
+    );
+  }
+
+  // Étapes déjà enregistrées au-delà de la première : supprimées si l'on garde un seul logement.
+  const droppingStages = Boolean(stageActions) && form.stages.slice(1).some((stage) => stage.id);
 
   return (
     <div className="space-y-6">
@@ -309,17 +462,28 @@ export function AccommodationStep({ form, update, errors, isEditing = false }) {
           <p className={cn("flex items-start gap-2 rounded-2xl border p-3 text-xs leading-5", located ? "border-primary/30 bg-primary-soft text-fg" : "border-line bg-surface text-muted")}>
             {located ? <Check size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" /> : <MapPin size={15} aria-hidden="true" className="mt-0.5 shrink-0" />}
             {located
-              ? "Hébergement localisé : vos recommandations seront calculées autour de ce point."
-              : "Non localisé : choisissez une suggestion pour placer l'hébergement sur la carte. La saisie libre est conservée telle quelle."}
+              ? "Hébergement localisé."
+              : "Non localisé : choisissez une suggestion pour le placer sur la carte."}
           </p>
         </div>
       ) : (
         <div className="rounded-2xl border border-dashed border-line p-5 text-sm leading-6 text-muted">
           <p className="font-semibold text-fg">Pas encore réservé ? Aucun souci.</p>
           <p className="mt-1">
-            Vous pourrez renseigner votre hébergement plus tard dans <span className="font-medium text-fg">Paramètres du voyage</span>.
-            {city ? ` En attendant, les suggestions se baseront sur le centre de ${city}.` : ""}
+            À ajouter plus tard dans <span className="font-medium text-fg">Paramètres du voyage</span>.
           </p>
+        </div>
+      )}
+
+      {stageActions && (
+        <div className="space-y-2">
+          <MultiStageToggle onEnable={() => stageActions.setMultiStage(true)} loading={stageActions.loading} />
+          {droppingStages && (
+            <p role="note" className="flex items-start gap-2 rounded-2xl border border-line bg-surface p-3 text-xs leading-5 text-muted">
+              <CircleAlert size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
+              À l'enregistrement, seule la première étape sera conservée. Les suggestions libres des autres étapes seront retirées ; vos adresses annotées ou programmées restent dans le voyage.
+            </p>
+          )}
         </div>
       )}
 
@@ -367,7 +531,7 @@ export function TravelersStep({ form, update, setTravelers, setTravelStyle, erro
         <FieldError>{errors.travelers}</FieldError>
       </StepSection>
 
-      <StepSection title="Comment vous déplacez-vous sur place ?" description="Plusieurs choix possibles. « À pied uniquement » exclut les autres modes.">
+      <StepSection title="Comment vous déplacez-vous sur place ?" description="Plusieurs choix possibles.">
         <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Modes de déplacement">
           {MOBILITY_OPTIONS.map((option) => (
             <ChoiceCard key={option.value} {...option} selected={form.mobilityPreferences.includes(option.value)} onClick={() => toggleMobility(option.value)} />
@@ -376,7 +540,7 @@ export function TravelersStep({ form, update, setTravelers, setTravelStyle, erro
         <FieldError>{errors.mobility}</FieldError>
       </StepSection>
 
-      <StepSection title="Jusqu'où êtes-vous prêts à aller ?" description="Temps de trajet maximal depuis l'hébergement pour les recommandations.">
+      <StepSection title="Jusqu'où êtes-vous prêts à aller ?" description="Trajet maximal depuis l'hébergement.">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Rayon de déplacement">
           {radiusOptions.map((option) => (
             <Pill key={option.value} selected={form.travelRadius === option.value} onClick={() => update({ travelRadius: option.value })}>{option.label}</Pill>
@@ -384,7 +548,7 @@ export function TravelersStep({ form, update, setTravelers, setTravelStyle, erro
         </div>
       </StepSection>
 
-      <StepSection title="Centres d'intérêt" description="Facultatif : orientera les suggestions d'adresses.">
+      <StepSection title="Centres d'intérêt" description="Facultatif.">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Centres d'intérêt">
           {INTEREST_OPTIONS.map((option) => (
             <Pill key={option.value} icon={option.icon} selected={form.interests.includes(option.value)} onClick={() => update({ interests: toggleValue(form.interests, option.value) })}>{option.label}</Pill>
@@ -430,7 +594,9 @@ function TripPreviewCard({ form }) {
         )}
         <div className="flex flex-wrap gap-2 pt-2">
           {travelStyle && <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary"><TravelIcon size={13} aria-hidden="true" />{travelStyle.label} · {form.travelersCount}</span>}
-          {form.hasAccommodation && form.accommodationName.trim() && (
+          {form.multiStage ? (
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-muted"><Route size={13} aria-hidden="true" /><span className="truncate">Road trip · {form.stages.length} étapes</span></span>
+          ) : form.hasAccommodation && form.accommodationName.trim() && (
             <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-muted"><BedDouble size={13} aria-hidden="true" /><span className="truncate">{form.accommodationName.trim()}</span></span>
           )}
         </div>

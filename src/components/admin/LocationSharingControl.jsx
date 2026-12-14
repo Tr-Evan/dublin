@@ -7,6 +7,7 @@ import Alert from "../ui/Alert";
 import Badge from "../ui/Badge";
 import Button from "../ui/Button";
 import Card from "../ui/Card";
+import InfoTip from "../ui/InfoTip";
 import getErrorMessage from "../../utils/getErrorMessage";
 
 export default function LocationSharingControl() {
@@ -34,12 +35,12 @@ export default function LocationSharingControl() {
 
   return (
     <Card as="section" padding="lg">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary"><MapPin size={19} aria-hidden="true" /></span>
-          <div>
-            <h3 className="font-semibold text-fg">Ma position</h3>
-            <p className="mt-1 max-w-xl text-sm leading-6 text-muted">Mettre en pause garde votre dernière position visible ; l'effacer la retire immédiatement du voyage.</p>
+          <div className="flex items-center gap-1">
+            <h2 className="font-semibold text-fg">Ma position</h2>
+            <InfoTip label="Pause ou effacement">Pause : votre dernière position reste visible. Effacer : elle est retirée immédiatement du voyage.</InfoTip>
           </div>
         </div>
         <Badge tone={trackingHere ? "success" : "neutral"} icon={trackingHere ? Radio : Pause}>{trackingHere ? "Position partagée" : sharingHere ? "En pause" : "Partage inactif"}</Badge>

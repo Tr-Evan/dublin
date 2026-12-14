@@ -1,6 +1,9 @@
 // HeyHans · Edge Function `generate-trip-plan`
 //
-// Repère de vrais lieux autour de l'hébergement (ou de la destination) et pose les visuels du voyage :
+// Repère de vrais lieux autour de l'hébergement (ou de la destination) et pose les visuels du voyage.
+// Voyage multi-étapes : `stageId` cible une étape (table `trip_stages`) ; la recherche, les trajets et
+// le remplacement des anciennes suggestions ne concernent alors que cette étape. Sans `stageId`, la
+// première étape est utilisée ; sans table `trip_stages` (base non migrée), les champs de `trips`.
 //   0. Point d'ancrage : coordonnées enregistrées, sinon Photon → Nominatim → Open-Meteo (géocodage)
 //   1. OpenStreetMap (Overpass) : restaurants, cafés, bars, musées, monuments, parcs…
 //      Plusieurs instances essayées ; rayon élargi automatiquement si la zone est trop pauvre.
@@ -55,6 +58,29 @@ interface Travel {
 interface CommonsImage {
   url: string;
   attribution: string;
+}
+
+/** Étape ciblée (ligne `trip_stages`), avec son rang dans le voyage. */
+interface StageInfo {
+  id: string;
+  index: number;
+  count: number;
+  label: string;
+  row: Record<string, any>;
+}
+
+/** Ce autour de quoi chercher : l'étape ciblée, sinon les champs historiques du voyage. */
+interface AnchorSource {
+  destination: string;
+  city: string;
+  country: string;
+  destinationPoint: Point | null;
+  hasAccommodation: boolean;
+  accommodationName: string;
+  accommodationAddress: string;
+  accommodationPoint: Point | null;
+  startDate: string | null;
+  endDate: string | null;
 }
 
 const USER_AGENT = "HeyHans/1.0 (travel planner; Supabase Edge Function)";
@@ -237,6 +263,51 @@ function cityOf(trip: Record<string, unknown>): { city: string; country: string 
   return {
     city: clean(place?.city, 120) || destination.split(",")[0].trim(),
     country: clean(place?.country, 120) || destination.split(",").slice(1).join(",").trim(),
+  };
+}
+
+function stageLabelOf(row: Record<string, unknown>, index: number): string {
+  return clean(row.title, 120) || `Étape ${index + 1} · ${clean(row.destination, 120).split(",")[0].trim() || "sans nom"}`;
+}
+
+/** Point d'ancrage de la génération : l'étape ciblée si elle existe, sinon le voyage (comportement historique). */
+function anchorSourceOf(trip: Record<string, any>, stage: StageInfo | null): AnchorSource {
+  const tripCity = cityOf(trip);
+  const tripDestination = toPoint(trip.destination_lat, trip.destination_lng);
+  if (!stage) {
+    const hasAccommodation = Boolean(trip.has_accommodation);
+    return {
+      destination: clean(trip.destination, 200),
+      city: tripCity.city,
+      country: tripCity.country,
+      destinationPoint: tripDestination,
+      hasAccommodation,
+      accommodationName: hasAccommodation ? clean(trip.accommodation_name, 200) : "",
+      accommodationAddress: hasAccommodation ? clean(trip.accommodation_address, 400) : "",
+      accommodationPoint: hasAccommodation ? toPoint(trip.accommodation_lat, trip.accommodation_lng) : null,
+      startDate: trip.start_date ?? null,
+      endDate: trip.end_date ?? null,
+    };
+  }
+  const row = stage.row;
+  const destination = clean(row.destination, 120);
+  // Étape dans la ville du voyage : la ville détaillée et les coordonnées du voyage servent de repli.
+  const sameDestination = normalize(destination) === normalize(clean(trip.destination, 200));
+  const parts = destination.split(",");
+  const accommodationName = clean(row.accommodation_name, 200);
+  const accommodationAddress = clean(row.accommodation_address, 400);
+  const accommodationPoint = toPoint(row.accommodation_lat, row.accommodation_lng);
+  return {
+    destination,
+    city: sameDestination ? tripCity.city : parts[0].trim() || tripCity.city,
+    country: sameDestination ? tripCity.country : parts.slice(1).join(",").trim() || tripCity.country,
+    destinationPoint: toPoint(row.destination_lat, row.destination_lng) ?? (sameDestination ? tripDestination : null),
+    hasAccommodation: Boolean(accommodationName || accommodationAddress || accommodationPoint),
+    accommodationName,
+    accommodationAddress,
+    accommodationPoint,
+    startDate: row.start_date ?? trip.start_date ?? null,
+    endDate: row.end_date ?? trip.end_date ?? null,
   };
 }
 
@@ -1002,6 +1073,49 @@ async function assertSchema(userClient: SupabaseClient, trip: Record<string, unk
   );
 }
 
+/** Table absente (migration non appliquée) : Postgres 42P01, cache de schéma PostgREST PGRST205. */
+function isMissingRelation(error: { code?: string; message?: string } | null, relation: string): boolean {
+  if (!error) return false;
+  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  const message = error.message ?? "";
+  return message.toLowerCase().includes(relation) && /(does not exist|schema cache|could not find)/i.test(message);
+}
+
+/**
+ * Étape ciblée : `stageId` si fourni, sinon la première étape du voyage. `null` quand la base n'a pas
+ * encore la table `trip_stages` ou que le voyage n'a aucune étape (génération au niveau du voyage).
+ */
+async function resolveStage(userClient: SupabaseClient, tripId: string, stageId: string | null): Promise<StageInfo | null> {
+  const { data, error } = await userClient
+    .from("trip_stages")
+    .select("*")
+    .eq("trip_id", tripId)
+    .order("position", { ascending: true })
+    .order("created_at", { ascending: true });
+  if (error) {
+    if (!isMissingRelation(error, "trip_stages")) throw new HttpError(500, `Impossible de lire les étapes du voyage : ${error.message}`);
+    if (stageId) {
+      throw new HttpError(
+        409,
+        "La base de données n'est pas à jour pour les voyages multi-étapes (table trip_stages absente). "
+          + "Exécutez supabase/add_multi_stage_roadtrip.sql dans le SQL Editor Supabase, puis réessayez.",
+        "SCHEMA_OUTDATED",
+        { missing: ["trip_stages", "places.stage_id"] },
+      );
+    }
+    return null;
+  }
+  const stages = (data ?? []) as Record<string, any>[];
+  if (!stages.length) {
+    if (stageId) throw new HttpError(404, "Cette étape n'existe plus. Rechargez le voyage puis réessayez.", "STAGE_NOT_FOUND");
+    return null;
+  }
+  const index = stageId ? stages.findIndex((row) => row.id === stageId) : 0;
+  if (index < 0) throw new HttpError(404, "Cette étape n'existe plus. Rechargez le voyage puis réessayez.", "STAGE_NOT_FOUND");
+  const row = stages[index];
+  return { id: String(row.id), index, count: stages.length, label: stageLabelOf(row, index), row };
+}
+
 /** Suggestion personnalisée par le groupe (note, photo, réservation) : jamais remplacée, même en mode `force`. */
 function isPersonalized(row: { note?: string | null; booking_link?: string | null; image_path?: string | null; image_paths?: string[] | null }): boolean {
   return Boolean(row.note?.trim() || row.booking_link || row.image_path || row.image_paths?.length);
@@ -1020,7 +1134,7 @@ async function handle(request: Request): Promise<Response> {
   const authorization = request.headers.get("Authorization");
   if (!authorization?.startsWith("Bearer ")) throw new HttpError(401, "Connectez-vous pour générer des suggestions.");
 
-  let body: { tripId?: unknown; refreshVisuals?: unknown; force?: unknown };
+  let body: { tripId?: unknown; refreshVisuals?: unknown; force?: unknown; stageId?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -1028,6 +1142,11 @@ async function handle(request: Request): Promise<Response> {
   }
   const tripId = typeof body.tripId === "string" ? body.tripId : "";
   if (!UUID.test(tripId)) throw new HttpError(400, "Identifiant de voyage invalide.");
+  // Étape ciblée (voyage multi-étapes) : facultative, mais toujours un UUID si elle est fournie.
+  const requestedStageId = body.stageId === undefined || body.stageId === null || body.stageId === "" ? null : body.stageId;
+  if (requestedStageId !== null && (typeof requestedStageId !== "string" || !UUID.test(requestedStageId))) {
+    throw new HttpError(400, "Identifiant d'étape invalide.");
+  }
   // Remplacer des visuels existants (destination modifiée) est réservé à l'organisateur, comme l'édition du voyage.
   const wantsVisualRefresh = body.refreshVisuals === true;
   // « Régénérer les suggestions » : remplace toutes les suggestions automatiques non programmées et non personnalisées.
@@ -1046,24 +1165,29 @@ async function handle(request: Request): Promise<Response> {
   if (tripError) throw new HttpError(500, `Impossible de lire le voyage : ${tripError.message}`);
   if (!trip) throw new HttpError(404, "Voyage introuvable.");
   await assertSchema(userClient, trip, tripId);
+  const stage = await resolveStage(userClient, tripId, requestedStageId);
 
   // Limite d'appels (aussi en mode `force`) : protège les quotas des services gratuits et de Gemini.
-  // L'horodatage sert de verrou court ; il expire seul au bout de COOLDOWN_MS.
-  const previousRun: string | null = trip.auto_plan_generated_at ?? null;
+  // L'horodatage sert de verrou court ; il expire seul au bout de COOLDOWN_MS. Il est posé sur l'étape
+  // ciblée : deux étapes d'un même voyage peuvent être générées l'une après l'autre sans attendre.
+  const lockTable = stage ? "trip_stages" : "trips";
+  const lockId = stage ? stage.id : tripId;
+  const previousRun: string | null = (stage ? stage.row.auto_plan_generated_at : trip.auto_plan_generated_at) ?? null;
   const elapsed = Date.now() - (previousRun ? Date.parse(previousRun) : 0);
   if (elapsed >= 0 && elapsed < COOLDOWN_MS) {
     const seconds = Math.max(1, Math.ceil((COOLDOWN_MS - elapsed) / 1000));
-    throw new HttpError(429, `Une génération vient d'être lancée pour ce voyage. Réessayez dans ${seconds} s.`, "COOLDOWN", { retryAfterSeconds: seconds });
+    const target = stage && stage.count > 1 ? `l'étape « ${stage.label} »` : "ce voyage";
+    throw new HttpError(429, `Une génération vient d'être lancée pour ${target}. Réessayez dans ${seconds} s.`, "COOLDOWN", { retryAfterSeconds: seconds });
   }
-  const { error: lockError } = await serviceClient.from("trips").update({ auto_plan_generated_at: new Date().toISOString() }).eq("id", tripId);
+  const { error: lockError } = await serviceClient.from(lockTable).update({ auto_plan_generated_at: new Date().toISOString() }).eq("id", lockId);
   if (lockError) console.warn("Horodatage de génération non enregistré", lockError.message);
 
   try {
-    return await generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force, startedAt });
+    return await generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force, startedAt, stage });
   } catch (error) {
     // Échec : on libère le verrou pour qu'un nouvel essai soit possible immédiatement.
     try {
-      await serviceClient.from("trips").update({ auto_plan_generated_at: previousRun }).eq("id", tripId);
+      await serviceClient.from(lockTable).update({ auto_plan_generated_at: previousRun }).eq("id", lockId);
     } catch (releaseError) {
       console.warn("Verrou de génération non libéré", errorMessage(releaseError));
     }
@@ -1080,6 +1204,7 @@ interface GenerationContext {
   refreshVisuals: boolean;
   force: boolean;
   startedAt: number;
+  stage: StageInfo | null;
 }
 
 type PlaceRow = Record<string, unknown> & { id: string; name: string };
@@ -1139,34 +1264,41 @@ async function insertPlaces(userClient: SupabaseClient, rows: PlaceRow[], warnin
   return inserted;
 }
 
-async function generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force, startedAt }: GenerationContext): Promise<Response> {
+async function generate({ trip, tripId, userId, userClient, serviceClient, refreshVisuals, force, startedAt, stage }: GenerationContext): Promise<Response> {
   const warnings: string[] = [];
   const timeLeft = () => TIME_BUDGET_MS - (Date.now() - startedAt);
-  const { city, country } = cityOf(trip);
+  // Étape ciblée (hébergement, ville, dates de l'étape), sinon champs historiques du voyage.
+  const anchorSource = anchorSourceOf(trip, stage);
+  const { city, country } = anchorSource;
+  const multiStage = Boolean(stage && stage.count > 1);
+  // Coordonnées géocodées : mêmes noms de colonnes sur `trips` et `trip_stages`.
   const coordinatePatch: Record<string, number> = {};
 
   // Point d'ancrage : hébergement (géocodé si besoin), sinon destination. Les deux géocodages
   // éventuels partent en parallèle (chaque service public peut mettre plusieurs secondes).
-  const storedDestination = toPoint(trip.destination_lat, trip.destination_lng);
-  const storedAccommodation = trip.has_accommodation ? toPoint(trip.accommodation_lat, trip.accommodation_lng) : null;
-  const accommodationQuery = trip.has_accommodation && !storedAccommodation
-    ? [trip.accommodation_address || trip.accommodation_name, city].filter(Boolean).join(", ")
+  const storedDestination = anchorSource.destinationPoint;
+  const storedAccommodation = anchorSource.hasAccommodation ? anchorSource.accommodationPoint : null;
+  const accommodationQuery = anchorSource.hasAccommodation && !storedAccommodation
+    ? [anchorSource.accommodationAddress || anchorSource.accommodationName, city].filter(Boolean).join(", ")
     : "";
   const [geocodedDestination, geocodedAccommodation] = await Promise.all([
-    storedDestination ? Promise.resolve(null) : geocode(String(trip.destination ?? "") || city, null, city),
+    storedDestination ? Promise.resolve(null) : geocode(anchorSource.destination || city, null, city),
     accommodationQuery ? geocode(accommodationQuery, storedDestination) : Promise.resolve(null),
   ]);
   const destination = storedDestination ?? geocodedDestination;
   if (!storedDestination && destination) Object.assign(coordinatePatch, { destination_lat: destination.lat, destination_lng: destination.lng });
   if (geocodedAccommodation) Object.assign(coordinatePatch, { accommodation_lat: geocodedAccommodation.lat, accommodation_lng: geocodedAccommodation.lng });
-  if (accommodationQuery && !geocodedAccommodation) warnings.push("L'adresse de l'hébergement n'a pas pu être située : recherche autour du centre de la destination.");
+  if (accommodationQuery && !geocodedAccommodation) {
+    warnings.push(`L'adresse de l'hébergement${multiStage ? ` (${stage!.label})` : ""} n'a pas pu être située : recherche autour du centre de la destination.`);
+  }
 
   const anchor: Point | null = storedAccommodation ?? geocodedAccommodation ?? destination;
   const anchorType: "accommodation" | "destination" = storedAccommodation || geocodedAccommodation ? "accommodation" : "destination";
 
+  // Visuels : toujours ceux du voyage entier (destination du voyage), jamais d'une étape.
   const visualsPromise = !refreshVisuals && trip.hero_image_url && trip.banner_image_url
     ? Promise.resolve(null)
-    : findVisuals(trip, destination ?? anchor, warnings);
+    : findVisuals(trip, toPoint(trip.destination_lat, trip.destination_lng) ?? destination ?? anchor, warnings);
 
   const mobility = resolveMobility(trip);
   const preferences = readPreferences(trip);
@@ -1185,22 +1317,29 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
   let found = 0;
 
   if (!anchor) {
-    warnings.push(`« ${clean(trip.destination, 120) || "La destination"} » n'a pu être située par aucun service de géocodage : aucun lieu recherché. Vérifiez l'orthographe de la destination ou ajoutez l'adresse de l'hébergement.`);
+    warnings.push(`« ${clean(anchorSource.destination, 120) || "La destination"} » n'a pu être située par aucun service de géocodage : aucun lieu recherché. Vérifiez l'orthographe de la destination ou ajoutez l'adresse de l'hébergement.`);
   } else {
     // Adresses déjà présentes : seules les suggestions automatiques non programmées sont remplaçables.
     // Par défaut, uniquement celles jamais modifiées ; en mode `force`, toutes celles sans note, photo
     // ni réservation ajoutée par le groupe. Les adresses saisies à la main ne sont jamais touchées.
+    // Voyage multi-étapes : seules les suggestions de l'étape ciblée sont remplaçables (les adresses
+    // sans étape, antérieures aux étapes, appartiennent à la première). Toutes les adresses du voyage
+    // restent prises en compte pour éviter les doublons.
+    const existingColumns = `id, name, is_auto_generated, created_at, updated_at, note, booking_link, image_path, image_paths${stage ? ", stage_id" : ""}`;
     const [{ data: existing, error: existingError }, { data: scheduled, error: scheduledError }] = await Promise.all([
-      userClient.from("places").select("id, name, is_auto_generated, created_at, updated_at, note, booking_link, image_path, image_paths").eq("trip_id", tripId),
+      userClient.from("places").select(existingColumns).eq("trip_id", tripId),
       userClient.from("day_schedule").select("place_id").eq("trip_id", tripId),
     ]);
     if (existingError || scheduledError) throw new HttpError(500, `Impossible de lire les adresses du voyage : ${(existingError ?? scheduledError)!.message}`);
-    const scheduledIds = new Set((scheduled ?? []).map((row) => row.place_id));
-    const replaceable = (existing ?? []).filter((row) => row.is_auto_generated
+    const scheduledIds = new Set((scheduled ?? []).map((row: { place_id: string }) => row.place_id));
+    const inStage = (row: Record<string, any>) => !stage || row.stage_id === stage.id || (stage.index === 0 && row.stage_id == null);
+    const existingRows = (existing ?? []) as Record<string, any>[];
+    const replaceable = existingRows.filter((row) => row.is_auto_generated
+      && inStage(row)
       && !scheduledIds.has(row.id)
       && (force ? !isPersonalized(row) : row.created_at === row.updated_at));
     const replaceableIds = new Set(replaceable.map((row) => row.id));
-    const kept = (existing ?? []).filter((row) => !replaceableIds.has(row.id));
+    const kept = existingRows.filter((row) => !replaceableIds.has(row.id));
     const keptIds = new Set(kept.map((row) => row.id));
     const keptNames = new Set(kept.map((row) => normalize(row.name)));
     const isNew = (candidate: Candidate) => !keptIds.has(candidate.ref) && !keptNames.has(normalize(candidate.name));
@@ -1235,8 +1374,9 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
     const geminiModel = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
     const aiContext = {
       destination: [city, country].filter(Boolean).join(", "),
+      ...(multiStage ? { etape: `${stage!.label} (${stage!.index + 1}/${stage!.count} du road trip)` } : {}),
       anchor: anchorType === "accommodation" ? "hébergement" : "centre de la destination",
-      dates: `${trip.start_date} → ${trip.end_date}`,
+      dates: `${anchorSource.startDate} → ${anchorSource.endDate}`,
       travelers: trip.travelers_count,
       travel_style: travelStyle,
       interests,
@@ -1318,6 +1458,8 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
           travel_mode: route.mode,
           google_maps_url: googleMapsUrl(anchor, candidate.point, route.mode),
           is_auto_generated: true,
+          // Rattachement à l'étape ciblée (colonne absente des bases non migrées : jamais envoyée sans étape).
+          ...(stage ? { stage_id: stage.id } : {}),
         });
       }).filter((row): row is PlaceRow => row !== null);
 
@@ -1334,10 +1476,31 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
   }
 
   // Visuels et coordonnées manquantes : uniquement les colonnes vides, via la clé de service.
+  // Coordonnées géocodées : sur l'étape ciblée ; l'étape principale (position 0) les recopie aussi
+  // sur `trips` quand ses champs correspondent, pour garder les deux synchronisés.
   let visualsUpdated = false;
   let coordinatesUpdated = false;
   const visuals = await visualsPromise;
-  const tripPatch: Record<string, unknown> = { ...coordinatePatch };
+  const tripCoordinates: Record<string, number> = {};
+  if (!stage) Object.assign(tripCoordinates, coordinatePatch);
+  else if (stage.index === 0) {
+    const sameDestination = normalize(anchorSource.destination) === normalize(clean(trip.destination, 200));
+    if ("destination_lat" in coordinatePatch && sameDestination && !toPoint(trip.destination_lat, trip.destination_lng)) {
+      Object.assign(tripCoordinates, { destination_lat: coordinatePatch.destination_lat, destination_lng: coordinatePatch.destination_lng });
+    }
+    const sameAccommodation = Boolean(trip.has_accommodation)
+      && normalize(clean(trip.accommodation_name, 200)) === normalize(anchorSource.accommodationName)
+      && normalize(clean(trip.accommodation_address, 400)) === normalize(anchorSource.accommodationAddress);
+    if ("accommodation_lat" in coordinatePatch && sameAccommodation && !toPoint(trip.accommodation_lat, trip.accommodation_lng)) {
+      Object.assign(tripCoordinates, { accommodation_lat: coordinatePatch.accommodation_lat, accommodation_lng: coordinatePatch.accommodation_lng });
+    }
+  }
+  if (stage && Object.keys(coordinatePatch).length) {
+    const { error } = await serviceClient.from("trip_stages").update(coordinatePatch).eq("id", stage.id);
+    if (error) warnings.push(`Coordonnées de l'étape non enregistrées (${error.message}).`);
+    else coordinatesUpdated = true;
+  }
+  const tripPatch: Record<string, unknown> = { ...tripCoordinates };
   if (visuals) {
     if ((refreshVisuals || !trip.hero_image_url) && visuals.hero) Object.assign(tripPatch, { hero_image_url: visuals.hero, hero_image_attribution: visuals.attribution });
     if ((refreshVisuals || !trip.banner_image_url) && visuals.banner) tripPatch.banner_image_url = visuals.banner;
@@ -1347,7 +1510,7 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
     if (error) warnings.push(`Visuels ou coordonnées non enregistrés (${error.message}).`);
     else {
       visualsUpdated = Boolean(visuals) && ("hero_image_url" in tripPatch || "banner_image_url" in tripPatch);
-      coordinatesUpdated = Object.keys(coordinatePatch).length > 0;
+      coordinatesUpdated ||= Object.keys(tripCoordinates).length > 0;
     }
   }
 
@@ -1365,6 +1528,10 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
     visualsUpdated,
     coordinatesUpdated,
     visualsSource: visuals?.source ?? null,
+    stageId: stage?.id ?? null,
+    stageIndex: stage?.index ?? null,
+    stageCount: stage?.count ?? null,
+    stageLabel: stage?.label ?? null,
     warnings,
   });
 }

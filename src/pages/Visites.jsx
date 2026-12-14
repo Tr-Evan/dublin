@@ -1,5 +1,4 @@
 import PlaceCollection from "../components/places/PlaceCollection";
-import Badge from "../components/ui/Badge";
 import SectionHeading from "../components/ui/SectionHeading";
 
 export default function Visites() {
@@ -10,10 +9,7 @@ export default function Visites() {
       loadingLabel="Chargement des visites…"
       emptyLabel="Aucune visite n'a encore été ajoutée à ce voyage."
       heading={(
-        <div>
-          <Badge tone="mint">Culture · histoire · découverte</Badge>
-          <SectionHeading eyebrow="Carnet partagé" title="Les incontournables" description="Les visites du séjour, leurs informations pratiques et les itinéraires renseignés par les membres." />
-        </div>
+        <SectionHeading eyebrow="Visites" title="Les incontournables" />
       )}
     />
   );

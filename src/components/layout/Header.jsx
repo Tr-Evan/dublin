@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useAdminAuth } from "../../auth/AdminAuth";
 import { useTrip } from "../../contexts/TripContext";
 import useMyProfile, { displayNameOf } from "../../hooks/useMyProfile";
+import { isGuestUser } from "../../utils/roles";
 import Avatar from "../ui/Avatar";
 import Button from "../ui/Button";
 
@@ -37,7 +38,10 @@ export default function Header() {
             </Link>
           </div>
         )}
-        {session ? (
+        {session && isGuestUser(session.user) ? (
+          // Proche sans compte : pas de page « Mon compte » (ni e-mail ni mot de passe).
+          <span title={displayNameOf(profile, session.user)} className="shrink-0"><Avatar src={avatarUrl} name={displayNameOf(profile, session.user)} size="md" /></span>
+        ) : session ? (
           <Link to="/account" aria-label="Mon compte" title="Mon compte" className="shrink-0 rounded-full transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/25">
             <Avatar src={avatarUrl} name={displayNameOf(profile, session.user)} size="md" />
           </Link>

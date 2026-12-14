@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useAdminAuth } from "../auth/AdminAuth";
 import Skeleton, { LoadingState } from "../components/ui/Skeleton";
 import { applyDocumentTheme } from "../styles/themeEngine";
@@ -123,7 +123,7 @@ export function TripContextProvider({ children }) {
     );
   }
   if (value.error) {
-    return <div className="mx-auto max-w-xl px-5 py-16"><p role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">{value.error}</p></div>;
+    return <div className="mx-auto max-w-xl px-5 py-16"><p role="alert" className="rounded-2xl border border-rose-400/20 bg-rose-400/[0.06] p-4 text-sm text-rose-200">{value.error}</p><Link to="/" className="mt-4 inline-block text-sm font-semibold text-fg underline underline-offset-4">Retour à l'accueil</Link></div>;
   }
 
   return (
