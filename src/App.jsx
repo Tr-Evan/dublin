@@ -10,6 +10,8 @@ import CommandPalette from "./components/layout/CommandPalette";
 import Dock from "./components/layout/Dock";
 import TripJournalTransition, { TripJournalProvider } from "./components/trips/TripJournalTransition";
 import TripJournalStow, { TripJournalMemory } from "./components/trips/TripJournalStow";
+import TripGenerationOverlay, { TripGenerationHold } from "./components/trips/TripGenerationOverlay";
+import { useTripGenerationRun } from "./hooks/useTripPlanGeneration";
 import { OfflineSyncProvider } from "./hooks/useOfflineSync";
 import { TripContextProvider } from "./contexts/TripContext";
 import Skeleton, { LoadingState } from "./components/ui/Skeleton";
@@ -130,7 +132,13 @@ function RelativeTripRoutes({ tripId }) {
 function TripRoutes() {
   const { tripId } = useParams();
   const { role } = useTrip();
+  const generationRun = useTripGenerationRun(tripId);
   if (role === "relative") return <RelativeTripRoutes tripId={tripId} />;
+  // Création : la scène plein écran (`TripGenerationOverlay`) couvre la génération de toutes les
+  // étapes ; la page du voyage n'est rendue qu'ensuite, avec des données fraîches.
+  if (generationRun?.immersive && (generationRun.phase === "generating" || generationRun.phase === "ready")) {
+    return <TripGenerationHold run={generationRun} />;
+  }
   return (
     <AppShell>
       <Routes>
@@ -176,5 +184,5 @@ function AppContent() {
 }
 
 export default function App() {
-  return <BrowserRouter><AdminAuthProvider><OfflineSyncProvider><LocationSharingProvider><ToastProvider><TripJournalProvider><AppContent /><TripJournalTransition /><TripJournalStow /></TripJournalProvider></ToastProvider></LocationSharingProvider></OfflineSyncProvider></AdminAuthProvider></BrowserRouter>;
+  return <BrowserRouter><AdminAuthProvider><OfflineSyncProvider><LocationSharingProvider><ToastProvider><TripJournalProvider><AppContent /><TripJournalTransition /><TripJournalStow /><TripGenerationOverlay /></TripJournalProvider></ToastProvider></LocationSharingProvider></OfflineSyncProvider></AdminAuthProvider></BrowserRouter>;
 }

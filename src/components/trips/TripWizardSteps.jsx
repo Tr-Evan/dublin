@@ -238,7 +238,7 @@ function AutoPlanSwitch({ form, update, isEditing }) {
             : `Suggérer des lieux autour de ${anchor}`}
         </span>
         <span className="mt-0.5 block text-xs leading-5 text-muted">
-          {form.multiStage ? "Restos, visites et sorties, étape par étape, cherchés en arrière-plan." : "Restos, visites et sorties, cherchés en arrière-plan."}
+          {form.multiStage ? "Restos, visites et sorties, étape par étape : votre carnet se remplit en arrière-plan." : "Restos, visites et sorties : votre carnet se remplit sous vos yeux, en arrière-plan."}
         </span>
       </span>
       <span aria-hidden="true" className={cn("relative h-6 w-11 shrink-0 rounded-full transition", form.autoPlan ? "bg-primary" : "bg-line-strong")}>

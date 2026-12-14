@@ -9,7 +9,7 @@ import { AccommodationStep, AppearanceStep, DestinationStep, TravelersStep } fro
 import { stageGenerationOptions } from "./TripPlanGenerator";
 import { supabase } from "../../services/supabaseClient";
 import { createTrip, updateTrip } from "../../services/tripService";
-import { startTripPlanGeneration, startTripStagesGeneration } from "../../services/tripPlanService";
+import { startTripGenerationRun } from "../../services/tripPlanService";
 import { decorateStages, getTripStages, MAX_STAGES, saveTripStages, stageAnchorSignature } from "../../services/tripStageService";
 import { refreshTripStages } from "../../hooks/useTripStages";
 import { useAdminAuth } from "../../auth/AdminAuth";
@@ -507,11 +507,17 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
       }
 
       // Suggestions automatiques : à la création, ou quand la destination / l'hébergement change.
-      // Road trip : une génération par étape nouvelle ou modifiée, l'une après l'autre.
-      // La génération continue en arrière-plan ; son indicateur s'affiche sur la page du voyage.
+      // Road trip : une génération par étape nouvelle ou modifiée, l'une après l'autre, chacune
+      // avec son `stageId`. Création : le carnet se fabrique en plein écran jusqu'à la dernière
+      // étape (TripGenerationOverlay) ; édition : en arrière-plan, avec les indicateurs habituels.
       const anchorChanged = anchorSignature(form) !== initialAnchor;
       if (form.autoPlan && savedTrip.extendedSaved) {
         const destinationChanged = isEditing && form.destination.trim() !== (trip.destination ?? "").trim();
+        const runOptions = {
+          refreshVisuals: destinationChanged,
+          immersive: !isEditing,
+          display: { title: values.title, destination: values.destination, color: values.primaryColor, themeMode: values.themeMode },
+        };
         if (savedStages?.length) {
           const multi = savedStages.length > 1;
           const targets = savedStages.filter((stage) => {
@@ -523,12 +529,14 @@ export default function CreateTripModal({ onClose, onCreated, onUpdated, trip = 
           if (targets.length) {
             const queue = targets.map((stage) => {
               const { stageId, ...display } = stageGenerationOptions(stage, multi);
-              return { id: stageId, ...display };
+              return { id: stageId, city: stage.city, label: stage.shortLabel, ...display };
             });
-            void startTripStagesGeneration(savedTrip.id, queue, { refreshVisuals: destinationChanged });
+            void startTripGenerationRun(savedTrip.id, queue, runOptions);
           }
         } else if (!isEditing || anchorChanged) {
-          void startTripPlanGeneration(savedTrip.id, { refreshVisuals: destinationChanged, anchor: form.hasAccommodation ? "l'hébergement" : "la destination" });
+          // Base sans table d'étapes : une seule génération, au niveau du voyage.
+          const anchor = form.hasAccommodation ? "l'hébergement" : "la destination";
+          void startTripGenerationRun(savedTrip.id, [{ id: null, city: cityOf(form), anchor }], runOptions);
         }
       }
 

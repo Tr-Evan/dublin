@@ -89,6 +89,8 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+// Version du contrat de réponse (3 : étapes, alias trip_id / stage_id, géocodage borné par étape).
+const PLAN_VERSION = 3;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const COOLDOWN_MS = 60_000;
 const QUOTAS: Record<Kind, number> = { visite: 8, food: 8, pub: 6 };
@@ -105,6 +107,10 @@ const OVERPASS_BUDGET_MS = 55_000;
 // En dessous de ce nombre de candidats, le rayon est élargi (jusqu'à MAX_RADIUS_METERS).
 const MIN_CANDIDATES = 6;
 const MAX_RADIUS_METERS = 8000;
+// Hébergement géocodé au-delà de cette distance de la destination de l'étape : homonyme, ignoré.
+const MAX_ACCOMMODATION_DISTANCE_M = 80_000;
+// Même nom qu'une adresse d'une autre étape : doublon seulement si elle est à moins de cette distance.
+const SAME_PLACE_DISTANCE_M = 1500;
 // Les Edge Functions sont coupées vers 150 s : chaque étape optionnelle vérifie le temps restant.
 const TIME_BUDGET_MS = 130_000;
 const TRAVEL_MODES = new Set<Mode>(["walking", "transit", "driving", "cycling"]);
@@ -925,7 +931,8 @@ async function placeImages(places: Candidate[]): Promise<Map<string, CommonsImag
 }
 
 // ---------------------------------------------------------------------------------------------
-// Visuels du voyage : Pexels / Unsplash (si clé), sinon Wikidata (P18 et bannière Wikivoyage P948)
+// Visuels du voyage : article Wikipedia de la destination (fr puis en), puis Pexels / Unsplash (si clé),
+// sinon Wikidata (P18 et bannière Wikivoyage P948, lieux géolocalisés uniquement)
 // ---------------------------------------------------------------------------------------------
 
 interface Visuals {
@@ -967,6 +974,87 @@ async function unsplashVisuals(accessKey: string, query: string): Promise<Visual
   return { hero: photo.urls.regular, banner, attribution: `Photo : ${clean(photo.user?.name, 100) || "Unsplash"} · Unsplash`, source: "unsplash" };
 }
 
+// Cartes, drapeaux, blasons, logos, montages : jamais en couverture.
+const NOT_A_COVER = /\.svg$|\b(map|maps|carte|karte|locator|location|flag|drapeau|flagge|coat of arms|blason|armoiries|wappen|emblem|seal|logo|montage|collage|diagram|plan)\b/i;
+// Au-delà, l'article décrit un homonyme (Paris, Texas ; Dublin, Ohio) ; marge large pour les pays.
+const COVER_MAX_DISTANCE_M = 1_500_000;
+
+type WikipediaPage = {
+  title: string;
+  missing?: boolean;
+  pageimage?: string;
+  original?: { source?: string; width?: number; height?: number };
+  coordinates?: { lat?: number; lon?: number }[];
+  pageprops?: { disambiguation?: string; wikibase_item?: string };
+};
+
+/**
+ * Photo éditoriale de l'article Wikipedia officiel de la destination (fr puis en) : skyline, monument
+ * ou paysage choisi par les rédacteurs, libre de droits, en paysage. Bannière Wikivoyage (P948) si elle existe.
+ */
+async function wikipediaVisuals(city: string, country: string, near: Point | null): Promise<Visuals | null> {
+  const props = {
+    action: "query", format: "json", formatversion: "2", redirects: "1",
+    prop: "pageimages|coordinates|pageprops", piprop: "original|thumbnail|name", pithumbsize: "1600",
+    pilicense: "free", ppprop: "disambiguation|wikibase_item",
+  };
+  const acceptable = (page: WikipediaPage | undefined): page is WikipediaPage & { pageimage: string } => {
+    if (!page || page.missing || page.pageprops?.disambiguation !== undefined || !page.pageimage) return false;
+    if (NOT_A_COVER.test(page.pageimage.replaceAll("_", " "))) return false;
+    const { width = 0, height = 0 } = page.original ?? {};
+    if (width < 1000 || width < height * 1.1) return false;
+    const coordinate = page.coordinates?.[0];
+    const point = toPoint(coordinate?.lat, coordinate?.lon);
+    return !near || !point || haversine(near, point) <= COVER_MAX_DISTANCE_M;
+  };
+
+  let errors = 0;
+  let found: (WikipediaPage & { pageimage: string }) | undefined;
+  for (const lang of ["fr", "en"]) {
+    const api = `https://${lang}.wikipedia.org/w/api.php`;
+    try {
+      // Article exact (« Tokyo », « Japon »), puis recherche plein texte avec le pays.
+      const exact = new URL(api);
+      exact.search = new URLSearchParams({ ...props, titles: city }).toString();
+      const direct = await fetchJson<{ query?: { pages?: WikipediaPage[] } }>(exact, {}, 8000);
+      found = direct.query?.pages?.find(acceptable);
+      if (!found && country) {
+        const search = new URL(api);
+        search.search = new URLSearchParams({ ...props, generator: "search", gsrnamespace: "0", gsrlimit: "3", gsrsearch: `${city} ${country}` }).toString();
+        const results = await fetchJson<{ query?: { pages?: (WikipediaPage & { index?: number })[] } }>(search, {}, 8000);
+        // Sans coordonnées, un résultat de recherche n'est pas forcément un lieu.
+        found = [...(results.query?.pages ?? [])]
+          .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+          .filter((page) => Boolean(page.coordinates?.length))
+          .find(acceptable);
+      }
+    } catch (error) {
+      errors += 1;
+      console.warn(`Wikipedia (${lang}) indisponible`, errorMessage(error));
+    }
+    if (found) break;
+  }
+  if (!found) {
+    if (errors === 2) throw new Error("Wikipedia indisponible");
+    return null;
+  }
+
+  const heroTitle = `File:${found.pageimage.replaceAll("_", " ")}`;
+  const bannerFile = /^Q\d+$/.test(found.pageprops?.wikibase_item ?? "")
+    ? claimString((await wikidataEntities([found.pageprops!.wikibase_item!]))[found.pageprops!.wikibase_item!], "P948")
+    : null;
+  const bannerTitle = bannerFile ? `File:${bannerFile.replaceAll("_", " ")}` : null;
+  // Commons confirme la licence et fournit l'attribution ; un fichier propre à Wikipedia est ignoré.
+  const [heroImages, bannerImages] = await Promise.all([
+    commonsImages([heroTitle], 1600),
+    bannerTitle ? commonsImages([bannerTitle], 2000) : Promise.resolve(new Map<string, CommonsImage>()),
+  ]);
+  const hero = heroImages.get(heroTitle);
+  if (!hero) return null;
+  const banner = bannerTitle ? bannerImages.get(bannerTitle) : undefined;
+  return { hero: hero.url, banner: (banner ?? hero).url, attribution: hero.attribution, source: "wikipedia" };
+}
+
 async function wikimediaVisuals(city: string, near: Point | null): Promise<Visuals | null> {
   const search = new URL("https://www.wikidata.org/w/api.php");
   search.search = new URLSearchParams({ action: "wbsearchentities", format: "json", language: "fr", uselang: "fr", type: "item", limit: "7", search: city }).toString();
@@ -981,9 +1069,11 @@ async function wikimediaVisuals(city: string, near: Point | null): Promise<Visua
       const entity = entities[id];
       const coordinate = entity?.claims?.P625?.[0]?.mainsnak?.datavalue?.value as { latitude?: number; longitude?: number } | undefined;
       const point = toPoint(coordinate?.latitude, coordinate?.longitude);
-      return { entity, distance: near && point ? haversine(near, point) : null, hero: claimString(entity, "P18"), banner: claimString(entity, "P948") };
+      const image = claimString(entity, "P18");
+      return { point, distance: near && point ? haversine(near, point) : null, hero: image && !NOT_A_COVER.test(image) ? image : null, banner: claimString(entity, "P948") };
     })
-    .filter((item) => item.hero || item.banner)
+    // Sans coordonnées, l'entité n'est pas un lieu (personne, groupe, œuvre…) : son image serait un portrait sans rapport.
+    .filter((item) => item.point && (item.hero || item.banner))
     .filter((item) => !near || item.distance === null || item.distance < 60_000)
     .sort((a, b) => (a.distance ?? Number.MAX_VALUE) - (b.distance ?? Number.MAX_VALUE));
   const best = near ? ranked.find((item) => item.distance !== null) ?? ranked[0] : ranked[0];
@@ -1012,7 +1102,9 @@ async function findVisuals(trip: Record<string, unknown>, near: Point | null, wa
   const query = [city, country].filter(Boolean).join(" ");
   const pexelsKey = Deno.env.get("PEXELS_API_KEY");
   const unsplashKey = Deno.env.get("UNSPLASH_ACCESS_KEY") ?? Deno.env.get("UNSPLASH_API_KEY");
+  // Wikipedia d'abord : photo éditoriale de l'article officiel, plus fiable qu'une recherche de banque d'images.
   const providers: [string, () => Promise<Visuals | null>][] = [
+    ["Wikipedia", () => wikipediaVisuals(city, country, near)],
     ...(pexelsKey ? [["Pexels", () => pexelsVisuals(pexelsKey, query)] as [string, () => Promise<Visuals | null>]] : []),
     ...(unsplashKey ? [["Unsplash", () => unsplashVisuals(unsplashKey, query)] as [string, () => Promise<Visuals | null>]] : []),
     ["Wikimedia", () => wikimediaVisuals(city, near)],
@@ -1110,7 +1202,7 @@ async function resolveStage(userClient: SupabaseClient, tripId: string, stageId:
     if (stageId) throw new HttpError(404, "Cette étape n'existe plus. Rechargez le voyage puis réessayez.", "STAGE_NOT_FOUND");
     return null;
   }
-  const index = stageId ? stages.findIndex((row) => row.id === stageId) : 0;
+  const index = stageId ? stages.findIndex((row) => String(row.id).toLowerCase() === stageId) : 0;
   if (index < 0) throw new HttpError(404, "Cette étape n'existe plus. Rechargez le voyage puis réessayez.", "STAGE_NOT_FOUND");
   const row = stages[index];
   return { id: String(row.id), index, count: stages.length, label: stageLabelOf(row, index), row };
@@ -1134,16 +1226,21 @@ async function handle(request: Request): Promise<Response> {
   const authorization = request.headers.get("Authorization");
   if (!authorization?.startsWith("Bearer ")) throw new HttpError(401, "Connectez-vous pour générer des suggestions.");
 
-  let body: { tripId?: unknown; refreshVisuals?: unknown; force?: unknown; stageId?: unknown };
+  let body: { tripId?: unknown; trip_id?: unknown; refreshVisuals?: unknown; force?: unknown; stageId?: unknown; stage_id?: unknown };
   try {
     body = await request.json();
   } catch {
     throw new HttpError(400, "Requête invalide.");
   }
-  const tripId = typeof body.tripId === "string" ? body.tripId : "";
+  // `tripId` / `stageId` (client actuel) ou `trip_id` / `stage_id` (appels manuels, scripts).
+  const rawTripId = body.tripId ?? body.trip_id;
+  const tripId = typeof rawTripId === "string" ? rawTripId.trim().toLowerCase() : "";
   if (!UUID.test(tripId)) throw new HttpError(400, "Identifiant de voyage invalide.");
   // Étape ciblée (voyage multi-étapes) : facultative, mais toujours un UUID si elle est fournie.
-  const requestedStageId = body.stageId === undefined || body.stageId === null || body.stageId === "" ? null : body.stageId;
+  const rawStageId = body.stageId ?? body.stage_id;
+  const requestedStageId = rawStageId === undefined || rawStageId === null || rawStageId === ""
+    ? null
+    : typeof rawStageId === "string" ? rawStageId.trim().toLowerCase() : rawStageId;
   if (requestedStageId !== null && (typeof requestedStageId !== "string" || !UUID.test(requestedStageId))) {
     throw new HttpError(400, "Identifiant d'étape invalide.");
   }
@@ -1274,18 +1371,25 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
   // Coordonnées géocodées : mêmes noms de colonnes sur `trips` et `trip_stages`.
   const coordinatePatch: Record<string, number> = {};
 
-  // Point d'ancrage : hébergement (géocodé si besoin), sinon destination. Les deux géocodages
-  // éventuels partent en parallèle (chaque service public peut mettre plusieurs secondes).
+  // Point d'ancrage : hébergement (géocodé si besoin), sinon destination. La destination est
+  // située d'abord : l'hébergement est ensuite cherché autour d'elle. Sans ce biais, l'adresse
+  // d'une étape 2+ (souvent sans coordonnées) pouvait tomber sur un homonyme dans un autre pays.
   const storedDestination = anchorSource.destinationPoint;
   const storedAccommodation = anchorSource.hasAccommodation ? anchorSource.accommodationPoint : null;
   const accommodationQuery = anchorSource.hasAccommodation && !storedAccommodation
     ? [anchorSource.accommodationAddress || anchorSource.accommodationName, city].filter(Boolean).join(", ")
     : "";
-  const [geocodedDestination, geocodedAccommodation] = await Promise.all([
-    storedDestination ? Promise.resolve(null) : geocode(anchorSource.destination || city, null, city),
-    accommodationQuery ? geocode(accommodationQuery, storedDestination) : Promise.resolve(null),
-  ]);
+  const geocodedDestination = storedDestination ? null : await geocode(anchorSource.destination || city, null, city);
   const destination = storedDestination ?? geocodedDestination;
+  let geocodedAccommodation = accommodationQuery ? await geocode(accommodationQuery, destination) : null;
+  // Nom d'hébergement seul, introuvable : nouvel essai « nom, ville » quand l'adresse a échoué.
+  if (accommodationQuery && !geocodedAccommodation && anchorSource.accommodationAddress && anchorSource.accommodationName) {
+    geocodedAccommodation = await geocode([anchorSource.accommodationName, city].filter(Boolean).join(", "), destination);
+  }
+  if (geocodedAccommodation && destination && haversine(geocodedAccommodation, destination) > MAX_ACCOMMODATION_DISTANCE_M) {
+    console.warn("Hébergement géocodé trop loin de la destination, ignoré", accommodationQuery);
+    geocodedAccommodation = null;
+  }
   if (!storedDestination && destination) Object.assign(coordinatePatch, { destination_lat: destination.lat, destination_lng: destination.lng });
   if (geocodedAccommodation) Object.assign(coordinatePatch, { accommodation_lat: geocodedAccommodation.lat, accommodation_lng: geocodedAccommodation.lng });
   if (accommodationQuery && !geocodedAccommodation) {
@@ -1325,7 +1429,7 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
     // Voyage multi-étapes : seules les suggestions de l'étape ciblée sont remplaçables (les adresses
     // sans étape, antérieures aux étapes, appartiennent à la première). Toutes les adresses du voyage
     // restent prises en compte pour éviter les doublons.
-    const existingColumns = `id, name, is_auto_generated, created_at, updated_at, note, booking_link, image_path, image_paths${stage ? ", stage_id" : ""}`;
+    const existingColumns = `id, name, latitude, longitude, is_auto_generated, created_at, updated_at, note, booking_link, image_path, image_paths${stage ? ", stage_id" : ""}`;
     const [{ data: existing, error: existingError }, { data: scheduled, error: scheduledError }] = await Promise.all([
       userClient.from("places").select(existingColumns).eq("trip_id", tripId),
       userClient.from("day_schedule").select("place_id").eq("trip_id", tripId),
@@ -1340,9 +1444,19 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
       && (force ? !isPersonalized(row) : row.created_at === row.updated_at));
     const replaceableIds = new Set(replaceable.map((row) => row.id));
     const kept = existingRows.filter((row) => !replaceableIds.has(row.id));
+    // Identifiants : uniques dans tout le voyage (clé primaire `trip_id, id`). Noms : un homonyme
+    // d'une autre étape (chaîne, « Café Central » de deux villes) n'est un doublon que s'il est
+    // tout proche ; avant, tout nom déjà présent dans le voyage écartait le lieu des étapes 2+.
     const keptIds = new Set(kept.map((row) => row.id));
-    const keptNames = new Set(kept.map((row) => normalize(row.name)));
-    const isNew = (candidate: Candidate) => !keptIds.has(candidate.ref) && !keptNames.has(normalize(candidate.name));
+    const keptByName = new Map<string, { sameStage: boolean; point: Point | null }[]>();
+    for (const row of kept) {
+      const key = normalize(String(row.name ?? ""));
+      if (!key) continue;
+      keptByName.set(key, [...(keptByName.get(key) ?? []), { sameStage: inStage(row), point: toPoint(row.latitude, row.longitude) }]);
+    }
+    const isNew = (candidate: Candidate) => !keptIds.has(candidate.ref) && !(keptByName.get(normalize(candidate.name)) ?? []).some((row) => (
+      row.sameStage || (row.point !== null && haversine(row.point, candidate.point) < SAME_PLACE_DISTANCE_M)
+    ));
 
     // 1. OpenStreetMap, rayon élargi tant que la zone est trop pauvre.
     const baseRadius = resolveRadius(trip, mobility.primary, anchorType);
@@ -1532,6 +1646,8 @@ async function generate({ trip, tripId, userId, userClient, serviceClient, refre
     stageIndex: stage?.index ?? null,
     stageCount: stage?.count ?? null,
     stageLabel: stage?.label ?? null,
+    // Permet au client de repérer un déploiement antérieur (qui ignorait `stageId`).
+    planVersion: PLAN_VERSION,
     warnings,
   });
 }

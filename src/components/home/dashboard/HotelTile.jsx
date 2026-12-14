@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BedDouble, Check, Copy, Footprints, Navigation, Plus } from "lucide-react";
+import { BedDouble, Check, Copy, Footprints, Info, Navigation, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 import useTripCoordinates from "../../../hooks/useTripCoordinates";
 import { findHotelPhoto, readCachedHotelPhoto } from "../../../services/hotelPhotoService";
@@ -125,13 +125,22 @@ function HotelCard({ trip, stageCaption = "" }) {
         <>
           <div className="relative min-h-60 flex-1 md:w-1/2 md:flex-none lg:w-auto lg:flex-1">
             <img src={photo.url} alt={name} onError={discardPhoto} className="absolute inset-0 h-full w-full object-cover" />
-            <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-            <a href={photo.page} target="_blank" rel="noreferrer" className="absolute right-0 top-0 max-w-[80%] truncate rounded-bl-xl bg-black/60 px-2 py-1 text-[10px] text-white/90">
-              {photo.credit || "Wikimedia Commons"}
+            <a
+              href={photo.page}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Crédit photo : ${photo.credit || "Wikimedia Commons"}`}
+              className="group absolute right-3 top-3 z-10 grid h-7 w-7 place-items-center rounded-full bg-black/30 text-[#fbf8f1]/80 backdrop-blur-md transition hover:bg-black/45 hover:text-[#fbf8f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbf8f1]/70"
+            >
+              <Info size={14} aria-hidden="true" />
+              <span aria-hidden="true" className="pointer-events-none absolute right-0 top-9 w-max max-w-[14rem] break-words rounded-xl bg-black/75 px-3 py-2 text-[11px] leading-4 text-[#fbf8f1]/90 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+                {photo.credit || "Wikimedia Commons"}
+              </span>
             </a>
-            <div className="absolute inset-x-0 bottom-0 p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/75">{stageCaption ? `Hébergement · ${stageCaption}` : "Votre hébergement"}</p>
-              <h2 className="mt-1 break-words font-display text-2xl font-semibold leading-tight text-white">{name}</h2>
+            {/* Le voile suit la hauteur du texte : un nom sur deux lignes reste couvert. Crème fixe, identique dans les deux thèmes. */}
+            <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_top,rgba(15,20,18,0.88)_0%,rgba(15,20,18,0.68)_55%,rgba(15,20,18,0)_100%)] p-5 pt-16 [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#fbf8f1]/90">{stageCaption ? `Hébergement · ${stageCaption}` : "Votre hébergement"}</p>
+              <h2 className="mt-1 break-words font-display text-2xl font-semibold leading-tight text-[#fbf8f1]">{name}</h2>
             </div>
           </div>
           <div className="flex min-w-0 flex-col justify-center gap-3 p-5 md:flex-1 lg:flex-none">

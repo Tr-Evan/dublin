@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import {
-  dismissTripPlanJob, getTripPlanJob, getTripPlanJobs, pickLatestTripPlanJob, startTripPlanGeneration, subscribeTripPlanJobs,
+  dismissTripPlanJob, getImmersiveTripGenerationRun, getTripGenerationRun, getTripPlanJob, getTripPlanJobs, pickLatestTripPlanJob,
+  startTripPlanGeneration, subscribeTripGenerationRuns, subscribeTripPlanJobs,
 } from "../services/tripPlanService";
 
 /**
@@ -24,4 +25,14 @@ export function useTripPlanJobs(tripId) {
   const jobs = useSyncExternalStore(subscribeTripPlanJobs, () => (tripId ? getTripPlanJobs(tripId) : NO_JOBS));
   const latest = useMemo(() => pickLatestTripPlanJob(jobs), [jobs]);
   return { jobs, latest };
+}
+
+/** Génération de toutes les étapes du voyage (`startTripGenerationRun`), ou `null`. */
+export function useTripGenerationRun(tripId) {
+  return useSyncExternalStore(subscribeTripGenerationRuns, () => (tripId ? getTripGenerationRun(tripId) : null));
+}
+
+/** Run affiché en plein écran (création d'un voyage), ou `null`. */
+export function useImmersiveTripGeneration() {
+  return useSyncExternalStore(subscribeTripGenerationRuns, getImmersiveTripGenerationRun);
 }

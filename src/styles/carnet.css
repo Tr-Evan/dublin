@@ -112,13 +112,659 @@
   background: linear-gradient(to right, rgb(30 20 8 / 0.45), rgb(30 20 8 / 0.12) 40%, transparent 75%);
 }
 
+/* ---------- Carnet qui se fabrique (ConciergeProgress) ---------- */
+/*
+ * Le carnet (≈ --pw × --ph par page) est posé sur une table légèrement inclinée (`--tilt`).
+ * Profondeurs dans le carnet : bloc de droite 0, couverture ouverte 1px, page de gauche 2px,
+ * feuille qui tourne 3px. Tailles en `em` : la police des pages suit la largeur du carnet.
+ */
+
+.forge {
+  container: forge / inline-size;
+  transition: opacity 300ms ease, transform 300ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.forge.is-leaving { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.985); }
+
+.forge__layout { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+.forge__copy { width: 100%; }
+
+.forge-stage-wrap {
+  --pw: clamp(84px, 34cqi, 150px);
+  --ph: calc(var(--pw) * 1.34);
+  --tilt: 18deg;
+  flex: none;
+  width: calc(var(--pw) * 2 + 24px);
+  max-width: 100%;
+  height: calc(var(--ph) + 28px);
+  animation: forge-float 6s ease-in-out 1.6s infinite;
+}
+
+@container forge (min-width: 520px) {
+  .forge__layout { flex-direction: row; gap: 1.5rem; }
+  .forge__copy { flex: 1 1 0%; }
+  .forge-stage-wrap { --pw: clamp(110px, 20cqi, 158px); }
+}
+
+/*
+ * Carnet plein écran (TripGenerationOverlay) : même scène, agrandie selon la largeur disponible et
+ * la hauteur de l'écran. `--forge-reserve` : hauteur gardée pour le texte, la barre d'étapes, les
+ * étapes du road trip, le lien « sans attendre » et les marges ; le carnet prend le reste (÷ 1,34,
+ * le ratio d'une page) : rien n'est coupé en bas de l'écran.
+ */
+.forge--immersive .forge-stage-wrap {
+  --forge-reserve: 26rem;
+  --pw: clamp(104px, min(38cqi, calc((100vh - var(--forge-reserve)) / 1.34)), 280px);
+  margin-inline: auto;
+}
+
+@supports (height: 100dvh) {
+  .forge--immersive .forge-stage-wrap {
+    --pw: clamp(104px, min(38cqi, calc((100dvh - var(--forge-reserve)) / 1.34)), 280px);
+  }
+}
+
+.trip-generation-overlay {
+  overscroll-behavior: contain;
+  animation: trip-generation-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: opacity 480ms ease;
+}
+
+.trip-generation-overlay.is-leaving { opacity: 0; pointer-events: none; }
+
+@keyframes trip-generation-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.forge-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  perspective: 1800px;
+  perspective-origin: 50% 40%;
+  animation: forge-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Le dos (bord gauche du bloc) est au centre de la scène ; fermé, le carnet est recentré. */
+.forge-book {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--pw);
+  height: var(--ph);
+  margin-top: calc(var(--ph) / -2);
+  transform-style: preserve-3d;
+  transform: rotateX(var(--tilt));
+  animation: forge-book-center 900ms cubic-bezier(0.55, 0.05, 0.2, 1) 480ms both;
+}
+
+.forge-shadow {
+  position: absolute;
+  top: 6%;
+  bottom: -9%;
+  left: -100%;
+  width: 200%;
+  background: radial-gradient(closest-side, rgb(30 20 8 / 0.34), rgb(30 20 8 / 0.12) 65%, transparent);
+  transform-origin: right center;
+  transform: translateZ(-1px);
+  animation: forge-shadow-open 900ms cubic-bezier(0.55, 0.05, 0.2, 1) 480ms both;
+}
+
+/* Bloc de pages de droite : tranche visible en léger décalage. */
+.forge-block {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px 8px 8px 2px;
+  box-shadow: 1px 1px 0 #e9dfca, 2px 2px 0 #f7f1e4, 3px 3px 0 #e4d8bf, 4px 4px 0 #f3ebdb, 5px 6px 8px -2px rgb(60 42 20 / 0.28);
+}
+
+/* Ombre de la couverture qui se soulève, puis de chaque feuille qui tourne. */
+.forge-cast,
+.forge-leaf-cast {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(to right, rgb(30 20 8 / 0.42), rgb(30 20 8 / 0.1) 45%, transparent 80%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.forge-cast { animation: forge-cast 900ms ease 480ms both; }
+.forge-leaf-cast { animation: forge-cast var(--flip-ms, 1000ms) ease both; }
+
+.forge-left {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: var(--pw);
+  border-radius: 8px 2px 2px 8px;
+  box-shadow: -1px 1px 0 #e9dfca, -2px 2px 0 #f7f1e4, -3px 3px 0 #e4d8bf, -4px 6px 8px -2px rgb(60 42 20 / 0.24);
+  transform: translateZ(2px);
+  animation: forge-fade 220ms linear 1250ms both;
+}
+
+.forge-left.is-empty { visibility: hidden; }
+
+/* Couverture toilée aux couleurs du voyage ; verso en papier de garde. */
+.forge-cover {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  animation: forge-cover-open 900ms cubic-bezier(0.55, 0.05, 0.2, 1) 480ms both;
+}
+
+.forge-cover__face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 2px 9px 9px 2px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.forge-cover__face--back { transform: rotateY(180deg); border-radius: 9px 2px 2px 9px; }
+.forge-cover__face--back .forge-page__fold { left: auto; right: 0; }
+
+.forge-leather {
+  color: var(--color-primary-foreground, #fff);
+  background:
+    radial-gradient(120% 80% at 15% 0%, rgb(255 255 255 / 0.22), transparent 55%),
+    repeating-linear-gradient(45deg, rgb(0 0 0 / 0.07) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.05) 0 1px, transparent 1px 3px),
+    linear-gradient(160deg, color-mix(in srgb, var(--color-primary) 86%, #fff), color-mix(in srgb, var(--color-primary) 70%, #000));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14), inset -6px 0 10px -8px rgb(0 0 0 / 0.4);
+}
+
+.forge-leather__spine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 9%;
+  background: linear-gradient(to right, rgb(0 0 0 / 0.32), rgb(0 0 0 / 0.08) 70%, rgb(255 255 255 / 0.14));
+}
+
+.forge-leather__stitch {
+  position: absolute;
+  inset: 7% 7% 7% 15%;
+  border: 1px dashed rgb(255 255 255 / 0.45);
+  border-radius: 6px;
+}
+
+.forge-leather__title {
+  position: absolute;
+  inset: 0 0 0 9%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55em;
+  padding: 0 1.2em;
+  font-size: calc(var(--pw) / 13);
+  text-align: center;
+}
+
+.forge-leather__kicker { font-size: 0.6em; font-weight: 600; letter-spacing: 0.28em; text-transform: uppercase; opacity: 0.85; }
+.forge-leather__name { max-width: 100%; overflow: hidden; font-size: 0.95em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.forge-emblem { width: 3.2em; height: 3.2em; }
+
+.forge-exlibris {
+  position: absolute;
+  inset: 16% 14% auto;
+  font-size: calc(var(--pw) / 15);
+  font-style: italic;
+  text-align: center;
+  color: rgb(44 36 25 / 0.55);
+}
+
+/* Pages en papier chaud (`journal-paper`), contenu dimensionné en `em`. */
+.forge-page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  font-size: calc(var(--pw) / 13);
+  line-height: 1.25;
+  color: #2c2419;
+}
+
+.forge-page--right { border-radius: 2px 8px 8px 2px; }
+.forge-page--left { border-radius: 8px 2px 2px 8px; }
+
+.forge-page__fold { position: absolute; top: 0; bottom: 0; left: 0; width: 1.6em; }
+.forge-page--left .forge-page__fold { left: auto; right: 0; }
+
+.forge-page__body { position: absolute; inset: 0.8em 0.8em 1.5em 1.15em; display: flex; flex-direction: column; }
+.forge-page--left .forge-page__body { inset: 0.8em 1.15em 1.5em 0.8em; }
+.forge-page__head { display: flex; align-items: center; gap: 0.45em; }
+.forge-page__content { display: flex; flex-direction: column; margin-top: 0.15em; }
+
+.forge-page__foot {
+  position: absolute;
+  left: 9%;
+  right: 7%;
+  bottom: 4%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.5em;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgb(44 36 25 / 0.4);
+}
+
+.forge-page--left .forge-page__foot { left: 7%; right: 9%; }
+
+/* Tampon de catégorie. */
+.forge-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.75em;
+  height: 1.75em;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  border-radius: 999px;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+  box-shadow: 0 0 0 0.14em #faf5ea, 0 0 0 0.2em color-mix(in srgb, var(--color-primary) 30%, transparent);
+}
+
+.forge-badge svg { width: 0.95em; height: 0.95em; }
+
+.forge-kicker {
+  font-size: 0.58em;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-primary-text, var(--color-primary));
+}
+
+.forge-title {
+  display: -webkit-box;
+  margin-top: 0.45em;
+  overflow: hidden;
+  font-size: 1.02em;
+  font-weight: 600;
+  line-height: 1.15;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.forge-line {
+  display: block;
+  height: 0.34em;
+  margin-top: 0.48em;
+  border-radius: 999px;
+  background: rgb(44 36 25 / 0.22);
+}
+
+.forge-line--soft { background: rgb(44 36 25 / 0.12); }
+.forge-ink { transform-origin: left center; }
+
+/* Repérage : mini-plan du quartier et repère de l'hébergement. */
+.forge-map {
+  position: relative;
+  height: 3.7em;
+  margin-top: 0.5em;
+  overflow: hidden;
+  border-radius: 0.35em;
+  background: #ebe0c8;
+  box-shadow: inset 0 0 0 1px rgb(90 70 40 / 0.1);
+}
+
+.forge-map__street { position: absolute; height: 0.3em; background: #fbf6ec; }
+.forge-map__street--minor { opacity: 0.7; }
+
+.forge-map__radius {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2.7em;
+  height: 2.7em;
+  border: 1px dashed color-mix(in srgb, var(--color-primary) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  transform: translate(-50%, -50%);
+}
+
+.forge-map__pin { position: absolute; left: calc(50% - 0.65em); top: calc(50% - 1.15em); width: 1.3em; height: 1.3em; color: var(--color-primary); }
+.forge-map__pin svg { position: relative; width: 100%; height: 100%; fill: color-mix(in srgb, var(--color-primary) 25%, #fff); }
+
+.forge-ripple {
+  position: absolute;
+  left: 0.15em;
+  top: 0.95em;
+  width: 1em;
+  height: 0.5em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 45%, transparent);
+  opacity: 0;
+}
+
+/* Bonnes tables : adresses et gamme de prix. */
+.forge-rows { display: flex; flex-direction: column; margin-top: 0.2em; }
+.forge-row { display: flex; align-items: center; gap: 0.4em; margin-top: 0.55em; }
+.forge-row .forge-line { flex: 0 1 auto; margin: 0; }
+.forge-dot { flex: none; width: 0.5em; height: 0.5em; border-radius: 999px; background: var(--color-primary); }
+.forge-tag { flex: none; margin-left: auto; font-size: 0.6em; font-weight: 700; color: var(--color-primary-text, var(--color-primary)); }
+
+/* Visites : deux Polaroïds. */
+.forge-frames { display: flex; gap: 0.5em; margin-top: 0.55em; }
+.forge-frame { width: 46%; }
+
+.forge-frame > span {
+  display: block;
+  aspect-ratio: 1 / 1.02;
+  border: 0.22em solid #fff;
+  border-bottom-width: 0.6em;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--color-primary) 35%, #f3ead6), color-mix(in srgb, var(--color-primary) 60%, #3a2c18));
+  box-shadow: 0 0.15em 0.35em rgb(40 28 12 / 0.22);
+  transform: rotate(var(--tilt, 0deg));
+}
+
+/* Soirées & balades : itinéraire en pointillés. */
+.forge-route { position: relative; height: 4.6em; margin-top: 0.5em; }
+.forge-route__leg { position: absolute; width: 44%; height: 0; }
+
+.forge-route__stop {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  width: 0.56em;
+  height: 0.56em;
+  border: 0.14em solid var(--color-primary);
+  border-radius: 999px;
+  background: #faf5ea;
+}
+
+.forge-route__path {
+  position: absolute;
+  left: 0.28em;
+  top: 0.21em;
+  width: 103%;
+  height: 0.14em;
+  transform-origin: left center;
+  transform: rotate(14deg);
+}
+
+.forge-route__path.is-back { transform: rotate(166deg); }
+
+.forge-route__path > span {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--color-primary) 75%, transparent) 0 0.35em, transparent 0.35em 0.6em);
+}
+
+/* Budget & trajets : jauges. */
+.forge-bars { display: flex; flex-direction: column; margin-top: 0.2em; }
+.forge-bar { display: flex; align-items: center; gap: 0.45em; margin-top: 0.62em; }
+.forge-bar svg { flex: none; width: 0.95em; height: 0.95em; color: var(--color-primary); }
+.forge-bar__track { flex: 1 1 auto; height: 0.42em; overflow: hidden; border-radius: 999px; background: rgb(44 36 25 / 0.1); }
+.forge-bar__fill { display: block; height: 100%; border-radius: 999px; background: var(--color-primary); }
+
+/* Chapitre en cours : points de suspension et coin de page qui se soulève. */
+.forge-dots { display: inline-flex; gap: 0.45em; }
+.forge-dots i { width: 0.75em; height: 0.75em; border-radius: 999px; background: var(--color-primary); opacity: 0.25; }
+
+.forge-corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 1.7em;
+  height: 1.7em;
+  background: linear-gradient(135deg, transparent 49%, #fffaf0 50%, #e6d8bc 70%, #efe5d1);
+  box-shadow: -0.12em -0.12em 0.3em rgb(40 28 12 / 0.18);
+  border-top-left-radius: 0.3em;
+  transform-origin: right bottom;
+  transform: scale(0);
+}
+
+/*
+ * Chapitre terminé (page de gauche) : tampon côté contenu, à droite, posé au-dessus du pied de page
+ * (« HeyHans » à gauche, numéro à droite, sur ≈ 1,35em depuis le bas) et hors du pli de reliure.
+ */
+.forge-done {
+  position: absolute;
+  right: 1.8em;
+  bottom: calc(4% + 1.15em);
+  display: grid;
+  place-items: center;
+  width: 1.9em;
+  height: 1.9em;
+  border: 0.13em solid color-mix(in srgb, var(--color-primary) 75%, transparent);
+  border-radius: 999px;
+  color: var(--color-primary);
+  opacity: 0.8;
+  transform: rotate(-12deg);
+}
+
+.forge-done svg { width: 1em; height: 1em; }
+
+/* Dernière page : sommaire et tampon « prêt ». */
+.forge-summary { display: flex; flex-direction: column; gap: 0.42em; margin-top: 0.6em; }
+.forge-summary__row { display: flex; align-items: center; gap: 0.35em; font-size: 0.68em; font-weight: 600; }
+.forge-summary__row svg { flex: none; width: 1.1em; height: 1.1em; color: var(--color-primary); }
+.forge-summary__dots { flex: 1 1 auto; height: 0; border-bottom: 1px dotted rgb(44 36 25 / 0.3); }
+
+.forge-ready-stamp {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: 13%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  padding: 0.35em 0.4em;
+  border: 0.22em double var(--color-primary);
+  border-radius: 0.4em;
+  font-size: 0.66em;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-primary-text, var(--color-primary));
+  background: color-mix(in srgb, var(--color-primary) 8%, #fbf6ec);
+  opacity: 0;
+}
+
+.forge-ready-stamp svg { flex: none; width: 1.5em; height: 1.5em; }
+
+.forge-ready-stamp.is-stamped {
+  opacity: 1;
+  transform: rotate(-8deg);
+  animation: forge-stamp 560ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.forge-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.6) 50%, transparent 70%);
+  transform: translate3d(-110%, 0, 0);
+  animation: forge-sheen 900ms ease 320ms both;
+  pointer-events: none;
+}
+
+/* Feuille qui tourne : deux segments, la moitié extérieure mène puis suit (courbure). */
+.forge-leaf {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  transform: translateZ(3px);
+  animation: forge-leaf-turn var(--flip-ms, 1000ms) cubic-bezier(0.5, 0.05, 0.25, 1) both;
+}
+
+.forge-leaf__face {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 50%;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.forge-leaf__face--back { transform: rotateY(180deg); }
+.forge-leaf__face--outer { width: 100%; }
+.forge-leaf__clip { position: absolute; top: 0; bottom: 0; width: 200%; }
+
+.forge-leaf__hinge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 50%;
+  transform-style: preserve-3d;
+  transform-origin: left center;
+  animation: forge-leaf-bend var(--flip-ms, 1000ms) ease-in-out both;
+}
+
+.forge-leaf__shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, rgb(40 28 12 / 0.38), rgb(40 28 12 / 0.08) 60%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: forge-leaf-shade var(--flip-ms, 1000ms) ease-in-out both;
+}
+
+/* Écriture en direct : chaque élément à son tour (`--i`), après `--ink-base`. */
+.is-writing .forge-ink,
+.is-writing .forge-pop,
+.is-writing .forge-fade {
+  animation-delay: calc(var(--ink-base, 0ms) + var(--i, 0) * 420ms);
+  animation-fill-mode: backwards;
+}
+
+.is-writing .forge-ink { animation-name: forge-ink; animation-duration: 650ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+.is-writing .forge-pop { animation-name: forge-pop; animation-duration: 480ms; animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+.is-writing .forge-fade { animation-name: forge-fade-up; animation-duration: 520ms; animation-timing-function: ease; }
+.is-writing .forge-ripple { animation: forge-ripple 1.8s ease-out 1.6s infinite; }
+.is-writing .forge-dots i { animation: forge-dot 1.2s ease-in-out infinite; }
+.is-writing .forge-dots i:nth-child(2) { animation-delay: 0.15s; }
+.is-writing .forge-dots i:nth-child(3) { animation-delay: 0.3s; }
+.is-writing .forge-corner { animation: forge-corner 3.2s ease-in-out 4s infinite; }
+
+@keyframes forge-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -3px, 0); }
+}
+
+@keyframes forge-rise {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes forge-book-center {
+  from { transform: rotateX(var(--tilt)) translate3d(calc(var(--pw) * -0.5), 0, 0); }
+  to { transform: rotateX(var(--tilt)) translate3d(0, 0, 0); }
+}
+
+@keyframes forge-shadow-open {
+  from { transform: translateZ(-1px) scaleX(0.5); }
+  to { transform: translateZ(-1px) scaleX(1); }
+}
+
+@keyframes forge-cover-open {
+  from { transform: translateZ(4px) rotateY(0deg); }
+  to { transform: translateZ(1px) rotateY(-180deg); }
+}
+
+@keyframes forge-cast {
+  0%, 100% { opacity: 0; }
+  35% { opacity: 0.55; }
+}
+
+@keyframes forge-leaf-turn {
+  from { transform: translateZ(3px) rotateY(0deg); }
+  to { transform: translateZ(3px) rotateY(-180deg); }
+}
+
+@keyframes forge-leaf-bend {
+  0%, 100% { transform: rotateY(0deg); }
+  28% { transform: rotateY(-26deg); }
+  70% { transform: rotateY(16deg); }
+}
+
+@keyframes forge-leaf-shade {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+@keyframes forge-ink {
+  from { opacity: 0.35; transform: scaleX(0); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes forge-pop {
+  from { opacity: 0; transform: scale(0); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes forge-fade { from { opacity: 0; } to { opacity: 1; } }
+
+@keyframes forge-fade-up {
+  from { opacity: 0; transform: translate3d(0, 0.4em, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes forge-ripple {
+  from { opacity: 0.7; transform: scale(0.4); }
+  to { opacity: 0; transform: scale(2.2); }
+}
+
+@keyframes forge-dot {
+  0%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+
+@keyframes forge-corner {
+  0%, 55%, 100% { transform: scale(0); }
+  72%, 82% { transform: scale(1); }
+}
+
+@keyframes forge-stamp {
+  from { opacity: 0; transform: scale(1.9) rotate(-22deg); }
+  to { opacity: 1; transform: rotate(-8deg); }
+}
+
+@keyframes forge-sheen {
+  from { transform: translate3d(-110%, 0, 0); }
+  to { transform: translate3d(110%, 0, 0); }
+}
+
 /*
  * Mouvement réduit : la règle globale de base.css ramène les animations à 0,01 ms mais laisse les
  * délais, d’où ces neutralisations. L'ouverture du carnet (TripJournalTransition) se réduit, elle,
- * à un fondu de 200 ms.
+ * à un fondu de 200 ms ; le carnet qui se fabrique (ConciergeProgress) reste ouvert et immobile.
  */
 @media (prefers-reduced-motion: reduce) {
   .concierge-stamp,
   .fresh-place { animation: none; }
   .concierge-pulse { opacity: 0; }
+
+  .forge,
+  .forge-stage-wrap,
+  .forge-stage,
+  .forge-book,
+  .forge-shadow,
+  .forge-cast,
+  .forge-left,
+  .forge-cover,
+  .forge-ready-stamp.is-stamped,
+  .forge-ripple,
+  .forge-dots i,
+  .forge-corner,
+  .is-writing .forge-ink,
+  .is-writing .forge-pop,
+  .is-writing .forge-fade { animation: none !important; transition: none; }
+
+  .forge-cover { transform: translateZ(1px) rotateY(-180deg); }
+  .forge-sheen { display: none; }
+
+  .trip-generation-overlay { animation: none; transition: opacity 200ms linear; }
 }

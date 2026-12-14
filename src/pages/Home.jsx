@@ -86,17 +86,26 @@ export default function Home() {
     checklist: () => <ChecklistTile tripId={tripId} items={checklist.items} loading={checklist.loading} error={checklist.error} />,
     budget: () => <BudgetTile tripId={tripId} userId={userId} />,
     memory: () => <MemoryTile tripId={tripId} update={memory.update} loading={memory.loading} error={memory.error} />,
-    recommendations: () => <RecommendationsTile trip={trip} />,
+    recommendations: () => (
+      <RecommendationsTile
+        trip={stay}
+        stage={isMultiStage ? activeStage : null}
+        today={today}
+        schedule={programme.schedule}
+        refreshSchedule={programme.refresh}
+      />
+    ),
   };
 
   return (
-    <div className="space-y-4 pb-6">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-6">
-        <div className={cn("min-w-0", showHotel ? "lg:col-span-4" : "lg:col-span-6")}>
+    <div className="mx-auto w-full max-w-7xl space-y-6 pb-10">
+      {/* Duo d'ouverture : Hero et hébergement couvrent toute la largeur (7/5 puis 8/4 sur grand écran). */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
+        <div className={cn("min-w-0", showHotel ? "lg:col-span-7 xl:col-span-8" : "lg:col-span-12")}>
           <HeroTile trip={trip} role={role} status={status} />
         </div>
         {showHotel && (
-          <div className="min-w-0 lg:col-span-2">
+          <div className="min-w-0 lg:col-span-5 xl:col-span-4">
             <HotelTile trip={stay} hasHotel={hasHotel} stageCaption={stageCaption} />
           </div>
         )}
@@ -110,7 +119,7 @@ export default function Home() {
       </div>
 
       {shown.length ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-6">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-6 lg:gap-6">
           {shown.map((widget) => (
             <motion.div
               key={widget.id}

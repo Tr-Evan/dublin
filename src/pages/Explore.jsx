@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, BedDouble, CalendarDays, Compass, List, Map as MapIcon, MapPin, Plus, Search, Settings2, SlidersHorizontal, Sparkles, X } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useTrip } from "../contexts/TripContext";
 import PlaceControls from "../components/places/PlaceControls";
 import PlaceEditorDrawer from "../components/places/PlaceEditorDrawer";
 import StageSelector from "../components/trips/StageSelector";
-import TripPlanStatus, { GeneratePlacesButton } from "../components/trips/TripPlanGenerator";
+import TripPlanStatus, { GenerateAllStagesButton, GeneratePlacesButton } from "../components/trips/TripPlanGenerator";
 import PlaceRow, { placeRowId } from "../components/places/PlaceRow";
 import Programme from "../components/places/Programme";
 import Alert from "../components/ui/Alert";
@@ -225,6 +225,38 @@ export default function Explore() {
     setFocusId(null);
   }, []);
 
+  // Liens de l'accueil (« Idées de Hans ») : `?vue=carte` ouvre la carte, `?lieu=<id>` y désigne une adresse.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedView = searchParams.get("vue");
+  const requestedPlace = searchParams.get("lieu");
+  const [revealId, setRevealId] = useState(null);
+  useEffect(() => {
+    if (!requestedView && !requestedPlace) return;
+    const target = requestedPlace ? allPlaces.find((place) => place.id === requestedPlace) : null;
+    if (requestedPlace && !target && loading) return;
+    // Road trip : l'étape de l'adresse est d'abord affichée, l'effet reprend au rendu suivant.
+    if (target?.stageId && isMultiStage && target.stageId !== stage?.id && stages.some((item) => item.id === target.stageId)) {
+      selectStage(target.stageId);
+      return;
+    }
+    if (requestedView === "carte" || target) setView("map");
+    setSearchParams({}, { replace: true });
+    if (!target) return;
+    setFocusId(target.id);
+    setSelectedId(target.id);
+    setRevealId(target.id);
+  }, [requestedView, requestedPlace, allPlaces, loading, isMultiStage, stages, stage?.id, selectStage, setSearchParams]);
+  // La fiche n'existe qu'une fois la vue Carte rendue : défilement différé.
+  useEffect(() => {
+    if (!revealId) return undefined;
+    const timer = window.setTimeout(() => {
+      revealCard(revealId);
+      if (!window.matchMedia("(min-width: 1024px)").matches) document.getElementById("explore-map")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setRevealId(null);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [revealId, revealCard]);
+
   const emptyResults = (
     <EmptyState
       className="mt-4"
@@ -313,7 +345,10 @@ export default function Explore() {
         <section aria-label="Étapes du road trip" className="space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-sm font-semibold text-fg">Road trip · {stages.length} étapes</h2>
-            {isOrganizer && <Link to={`/trip/${tripId}/admin?edit=accommodation`} className="text-xs font-semibold text-primary underline-offset-4 hover:underline">Gérer les étapes</Link>}
+            <div className="flex flex-wrap items-center gap-3">
+              {canWrite && <GenerateAllStagesButton stages={stages} stats={stageStats} />}
+              {isOrganizer && <Link to={`/trip/${tripId}/admin?edit=accommodation`} className="text-xs font-semibold text-primary underline-offset-4 hover:underline">Gérer les étapes</Link>}
+            </div>
           </div>
           <StageSelector stages={stages} value={stage.id} onChange={selectStage} stats={stageStats} />
         </section>

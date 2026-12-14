@@ -4,9 +4,15 @@
  * Seul le nom de la destination quitte le navigateur (même service que la météo).
  * L'autocomplétion du formulaire de voyage n'envoie que le texte saisi (Open-Meteo, /api/geocode).
  */
-import { buildNominatimUrl, isValidCoordinates, parseNominatim } from "../utils/geocodeProviders";
+import { buildNominatimUrl, isValidCoordinates, normalizeLang, parseNominatim, rankPlaces, readableText } from "../utils/geocodeProviders";
 
 const geocodingUrl = "https://geocoding-api.open-meteo.com/v1/search";
+
+/** Langue de l'appareil (`navigator.language`, ex. `fr`, `en`), `fr` par défaut : noms et adresses sont rendus dans cette langue. */
+export function appLanguage() {
+  if (typeof navigator === "undefined") return "fr";
+  return normalizeLang(navigator.languages?.[0] || navigator.language);
+}
 const CACHE_PREFIX = "heyhans-geocode-v1:";
 // Une destination introuvable est retentée au bout d'une semaine, pas à chaque visite.
 const MISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -93,22 +99,30 @@ export async function geocodeDestination(destination, signal) {
 export async function searchDestinations(query, signal) {
   const place = query.split(",")[0].trim();
   if (place.length < 2) return [];
+  const lang = appLanguage();
   const url = new URL(geocodingUrl);
-  url.search = new URLSearchParams({ name: place, count: "6", language: "fr", format: "json" }).toString();
+  url.search = new URLSearchParams({ name: place, count: "6", language: lang, format: "json" }).toString();
   const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
   if (!response.ok) throw new Error(`Le service de recherche de villes répond ${response.status}.`);
   const { results } = await response.json();
   return (results ?? [])
     .filter((result) => isValidCoordinates(result.latitude, result.longitude))
-    .map((result) => ({
-      id: String(result.id ?? `${result.latitude},${result.longitude}`),
-      city: result.name ?? "",
-      region: result.admin1 ?? "",
-      country: result.country ?? "",
-      countryCode: (result.country_code ?? "").toUpperCase(),
-      lat: result.latitude,
-      lng: result.longitude,
-    }));
+    .map((result) => {
+      const city = readableText(result.name, lang);
+      const country = readableText(result.country, lang);
+      const region = readableText(result.admin1, lang);
+      return {
+        id: String(result.id ?? `${result.latitude},${result.longitude}`),
+        city,
+        // Pas de « Singapour, Singapour » : une région identique à la ville ou au pays est omise.
+        region: [city, country].some((value) => value.toLowerCase() === region.toLowerCase()) ? "" : region,
+        country,
+        countryCode: (result.country_code ?? "").toUpperCase(),
+        lat: result.latitude,
+        lng: result.longitude,
+      };
+    })
+    .filter((result) => result.city);
 }
 
 const PLACE_CACHE_PREFIX = "heyhans-place-geocode-v1:";
@@ -154,7 +168,9 @@ export async function geocodePlace(place, near, signal) {
   return coordinates;
 }
 
-const SEARCH_CACHE_PREFIX = "heyhans-search-v1:";
+// v2 : résultats traduits ou nettoyés selon la langue de l'app, hébergements en tête.
+const SEARCH_CACHE_PREFIX = "heyhans-search-v2:";
+const SEARCH_LIMIT = 7;
 
 function readSearchCache(key) {
   try {
@@ -178,8 +194,8 @@ function searchError(status) {
 }
 
 /** Proxy `/api/geocode` en priorité ; Nominatim en direct quand le proxy n'existe pas (serveur Vite local). */
-async function requestPlaces({ q, near }, signal) {
-  const params = new URLSearchParams({ q, limit: "7", lang: "fr" });
+async function requestPlaces({ q, near, lang }, signal) {
+  const params = new URLSearchParams({ q, limit: String(SEARCH_LIMIT), lang });
   if (near) {
     params.set("lat", String(near.lat));
     params.set("lon", String(near.lng));
@@ -193,9 +209,9 @@ async function requestPlaces({ q, near }, signal) {
     if (!response.ok) throw searchError(response.status);
     return (await response.json()).results ?? [];
   }
-  const fallback = await fetch(buildNominatimUrl({ q, near }), options);
+  const fallback = await fetch(buildNominatimUrl({ q, near, lang, limit: SEARCH_LIMIT }), options);
   if (!fallback.ok) throw searchError(fallback.status);
-  return parseNominatim(await fallback.json());
+  return rankPlaces(parseNominatim(await fallback.json(), { lang }), { q, limit: SEARCH_LIMIT });
 }
 
 /**
@@ -207,10 +223,11 @@ export async function searchAccommodations(query, { near = null, signal } = {}) 
   const q = query.trim();
   if (q.length < 3) return [];
   const center = near && isValidCoordinates(near.lat, near.lng) ? { lat: near.lat, lng: near.lng } : null;
-  const key = `${center ? `${center.lat.toFixed(3)},${center.lng.toFixed(3)}` : ""}:${normalize(q)}`;
+  const lang = appLanguage();
+  const key = `${lang}:${center ? `${center.lat.toFixed(3)},${center.lng.toFixed(3)}` : ""}:${normalize(q)}`;
   const cached = readSearchCache(key);
   if (cached) return cached;
-  const results = await requestPlaces({ q, near: center }, signal);
+  const results = await requestPlaces({ q, near: center, lang }, signal);
   if (results.length) writeSearchCache(key, results);
   return results;
 }
