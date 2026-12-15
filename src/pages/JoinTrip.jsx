@@ -10,6 +10,7 @@ import { Input } from "../components/ui/Field";
 import Tabs from "../components/ui/Tabs";
 import {
   PSEUDONYM_MAX_LENGTH,
+  REMOVED_MEMBER_MESSAGE,
   getGuestAccessErrorMessage,
   getInvitationPreview,
   getMyAccessRequest,
@@ -29,6 +30,7 @@ const STATUS_POLL_MS = 15_000;
 function getInvitationErrorMessage(invitationError) {
   const detail = getErrorMessage(invitationError);
   if (/invalid or expired|invitation is no longer active/i.test(detail)) return INVALID_LINK_MESSAGE;
+  if (/removed by its organizer/i.test(detail)) return REMOVED_MEMBER_MESSAGE;
   return `Impossible d'accepter l'invitation : ${detail}`;
 }
 
@@ -322,7 +324,7 @@ export default function JoinTrip() {
         </div>
       )}
       {!loading && accountSession && !error && <p role="status" className="text-sm text-muted">Préparation de votre accès…</p>}
-      {!guest && <Link to="/" className="mt-6 inline-flex items-center gap-2 self-start text-xs font-medium text-muted hover:text-fg">Retour à mes voyages <ArrowRight size={14} aria-hidden="true" /></Link>}
+      {!guest && <Link to="/" className="mt-4 inline-flex min-h-11 items-center gap-2 self-start text-sm font-medium text-muted hover:text-fg">Retour à mes voyages <ArrowRight size={14} aria-hidden="true" /></Link>}
     </AuthLayout>
   );
 }

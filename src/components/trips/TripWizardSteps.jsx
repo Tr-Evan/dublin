@@ -174,8 +174,8 @@ export function DestinationStep({ form, update, errors, suggestedTitle }) {
 
       <StepSection title="Dates du séjour">
         <div className="grid grid-cols-2 gap-3">
-          <Input label="Arrivée" icon={CalendarDays} type="date" required value={form.startDate} max={form.endDate || undefined} error={errors.startDate} onChange={(event) => update({ startDate: event.target.value })} />
-          <Input label="Départ" icon={CalendarDays} type="date" required value={form.endDate} min={form.startDate || undefined} error={errors.endDate} onChange={(event) => update({ endDate: event.target.value })} />
+          <Input label="Arrivée" type="date" required value={form.startDate} max={form.endDate || undefined} error={errors.startDate} onChange={(event) => update({ startDate: event.target.value })} />
+          <Input label="Départ" type="date" required value={form.endDate} min={form.startDate || undefined} error={errors.endDate} onChange={(event) => update({ endDate: event.target.value })} />
         </div>
         {form.startDate && (
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Durées rapides">
@@ -326,8 +326,8 @@ function StageCard({ form, stage, index, count, errors = {}, actions }) {
 
       <div className="space-y-2">
         <div className="grid grid-cols-2 gap-3">
-          <Input label="Arrivée" icon={CalendarDays} type="date" required value={stage.startDate} min={form.startDate || undefined} max={stage.endDate || form.endDate || undefined} onChange={(event) => update({ startDate: event.target.value })} />
-          <Input label="Départ" icon={CalendarDays} type="date" required value={stage.endDate} min={stage.startDate || form.startDate || undefined} max={form.endDate || undefined} onChange={(event) => update({ endDate: event.target.value })} />
+          <Input label="Arrivée" type="date" required value={stage.startDate} min={form.startDate || undefined} max={stage.endDate || form.endDate || undefined} onChange={(event) => update({ startDate: event.target.value })} />
+          <Input label="Départ" type="date" required value={stage.endDate} min={stage.startDate || form.startDate || undefined} max={form.endDate || undefined} onChange={(event) => update({ endDate: event.target.value })} />
         </div>
         <FieldError>{errors.dates}</FieldError>
       </div>

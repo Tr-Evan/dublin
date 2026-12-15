@@ -130,7 +130,7 @@ function HotelCard({ trip, stageCaption = "" }) {
               target="_blank"
               rel="noreferrer"
               aria-label={`Crédit photo : ${photo.credit || "Wikimedia Commons"}`}
-              className="group absolute right-3 top-3 z-10 grid h-7 w-7 place-items-center rounded-full bg-black/30 text-[#fbf8f1]/80 backdrop-blur-md transition hover:bg-black/45 hover:text-[#fbf8f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbf8f1]/70"
+              className="tap-area group absolute right-3 top-3 z-10 grid h-7 w-7 place-items-center rounded-full bg-black/30 text-[#fbf8f1]/80 backdrop-blur-md transition hover:bg-black/45 hover:text-[#fbf8f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbf8f1]/70"
             >
               <Info size={14} aria-hidden="true" />
               <span aria-hidden="true" className="pointer-events-none absolute right-0 top-9 w-max max-w-[14rem] break-words rounded-xl bg-black/75 px-3 py-2 text-[11px] leading-4 text-[#fbf8f1]/90 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">

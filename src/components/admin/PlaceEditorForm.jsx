@@ -51,6 +51,12 @@ export default function PlaceEditorForm({ place, defaultKind = "visite", categor
     setValues((current) => ({ ...current, [field]: value }));
   }
 
+  // « www.site.fr » est refusé par les champs `url` : on complète l'adresse comme le ferait un navigateur.
+  function completeUrl(field) {
+    const value = values[field].trim();
+    if (value && !/^[a-z][a-z\d+.-]*:/i.test(value)) update(field, `https://${value}`);
+  }
+
   function updateTransport(field, value) {
     setValues((current) => ({
       ...current,
@@ -128,8 +134,8 @@ export default function PlaceEditorForm({ place, defaultKind = "visite", categor
       <fieldset className="rounded-2xl border border-white/[0.07] p-4 sm:p-5">
         <legend className="px-2 text-sm font-semibold text-white">Liens utiles</legend>
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="text-xs font-medium text-slate-300">Site officiel<input className={inputClass} type="url" maxLength={500} value={values.officialWebsite} onChange={(event) => update("officialWebsite", event.target.value)} placeholder="https://exemple.ie" /></label>
-          <label className="text-xs font-medium text-slate-300">Lien de réservation<input className={inputClass} type="url" maxLength={500} value={values.bookingLink} onChange={(event) => update("bookingLink", event.target.value)} placeholder="https://exemple.ie/book" /></label>
+          <label className="text-xs font-medium text-slate-300">Site officiel<input className={inputClass} type="url" maxLength={500} value={values.officialWebsite} onChange={(event) => update("officialWebsite", event.target.value)} onBlur={() => completeUrl("officialWebsite")} placeholder="www.exemple.fr" /></label>
+          <label className="text-xs font-medium text-slate-300">Lien de réservation<input className={inputClass} type="url" maxLength={500} value={values.bookingLink} onChange={(event) => update("bookingLink", event.target.value)} onBlur={() => completeUrl("bookingLink")} placeholder="www.exemple.fr/reserver" /></label>
         </div>
       </fieldset>
       <label

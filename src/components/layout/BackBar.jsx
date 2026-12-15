@@ -1,6 +1,7 @@
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { Link, matchPath, useLocation, useNavigate } from "react-router-dom";
 import { useTrip } from "../../contexts/TripContext";
+import cn from "../ui/cn";
 import { RELATIVE_PATHS, getTripDestinations } from "./destinations";
 
 const SUB_COLLECTIONS = ["visites", "food", "pubs"];
@@ -36,7 +37,12 @@ function resolveTrail(pathname, tripContext) {
     const explorer = { to: `${base}/explorer`, label: "Explorer" };
     return { parent: explorer, trail: [tripCrumb, explorer, { label: sectionLabel }] };
   }
-  return { parent: { to: base, label: "Aperçu du voyage" }, trail: [tripCrumb, { label: sectionLabel }] };
+  return {
+    parent: { to: base, label: "Aperçu du voyage" },
+    trail: [tripCrumb, { label: sectionLabel }],
+    // Onglet du dock : sur téléphone, le dock suffit et la barre repousserait le contenu.
+    inDock: current?.group === "dock",
+  };
 }
 
 /**
@@ -50,7 +56,7 @@ export default function BackBar() {
   const tripContext = useTrip();
   const resolved = resolveTrail(pathname, tripContext);
   if (!resolved) return null;
-  const { parent, trail } = resolved;
+  const { parent, trail, inDock } = resolved;
 
   function goBack() {
     // React Router numérote les entrées de son historique : idx > 0 = page précédente dans l'application.
@@ -60,7 +66,7 @@ export default function BackBar() {
   }
 
   return (
-    <div className="mb-6 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+    <div className={cn("mb-4 min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:mb-6", inDock ? "hidden sm:flex" : "flex")}>
       <button
         type="button"
         onClick={goBack}

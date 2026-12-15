@@ -8,6 +8,7 @@ import { removeTripChangesChannel, subscribeToTripChanges } from "../../services
 import getErrorMessage from "../../utils/getErrorMessage";
 import Badge from "../ui/Badge";
 import InfoTip from "../ui/InfoTip";
+import MapTouchGestures from "../places/MapTouchGestures";
 
 const liveThresholdMs = 5 * 60_000;
 
@@ -137,7 +138,8 @@ export default function FamilyMap() {
               attribution='Labels &copy; <a href="https://www.esri.com/" rel="noreferrer">Esri</a>'
               url="https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
             />
-            <ZoomControl position="bottomright" />
+            <ZoomControl position="bottomright" zoomInTitle="Zoomer" zoomOutTitle="Dézoomer" />
+            <MapTouchGestures />
             <RecenterMap location={focusedLocation} />
             {locations.map((location) => {
               const status = getLocationStatus(location, now);

@@ -1,5 +1,7 @@
 -- Repair trip creation and RETURNING visibility on an existing Supabase project.
 -- Run as the project owner in the Supabase SQL Editor.
+-- ⚠ Rouvre les écritures directes sur trip_members : relancer ensuite
+--   supabase/security_hardening.sql (toutes les écritures passent par les fonctions sécurisées).
 begin;
 
 alter table public.trips

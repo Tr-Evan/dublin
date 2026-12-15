@@ -37,7 +37,7 @@ function PhotoCredit({ text }) {
         type="button"
         aria-label="Crédit photo"
         aria-describedby={id}
-        className="grid h-7 w-7 place-items-center rounded-full bg-black/30 text-[#fbf8f1]/80 backdrop-blur-md transition hover:bg-black/45 hover:text-[#fbf8f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbf8f1]/70"
+        className="tap-area grid h-7 w-7 place-items-center rounded-full bg-black/30 text-[#fbf8f1]/80 backdrop-blur-md transition hover:bg-black/45 hover:text-[#fbf8f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fbf8f1]/70"
       >
         <Info size={14} aria-hidden="true" />
       </button>

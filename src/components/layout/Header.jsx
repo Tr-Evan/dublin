@@ -1,5 +1,5 @@
 import { ArrowLeft, Compass, LogIn } from "lucide-react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useAdminAuth } from "../../auth/AdminAuth";
 import { useTrip } from "../../contexts/TripContext";
 import useMyProfile, { displayNameOf } from "../../hooks/useMyProfile";
@@ -9,10 +9,14 @@ import Button from "../ui/Button";
 
 export default function Header() {
   const { tripId } = useParams();
+  const { pathname } = useLocation();
   const tripContext = useTrip();
   const { session } = useAdminAuth();
   const { profile, avatarUrl } = useMyProfile();
   const trip = tripContext?.trip;
+  // Inutile sur la page de connexion, et nuisible sur une invitation : /admin renvoie ensuite
+  // vers l'accueil et le lien d'invitation serait perdu (la page d'invitation propose sa connexion).
+  const showSignIn = !session && !tripId && pathname !== "/admin" && !pathname.startsWith("/join/");
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-ink/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
@@ -45,7 +49,7 @@ export default function Header() {
           <Link to="/account" aria-label="Mon compte" title="Mon compte" className="shrink-0 rounded-full transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/25">
             <Avatar src={avatarUrl} name={displayNameOf(profile, session.user)} size="md" />
           </Link>
-        ) : !tripId && (
+        ) : showSignIn && (
           <Button as={Link} to="/admin" variant="secondary" icon={LogIn} iconPosition="start">Se connecter</Button>
         )}
       </div>

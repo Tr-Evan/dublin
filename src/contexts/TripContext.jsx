@@ -9,6 +9,8 @@ import { readTripDetails } from "../utils/tripDetails";
 import { DEFAULT_PRIMARY_COLOR, DEFAULT_THEME_MODE, getTripThemeStyle } from "../utils/tripTheme";
 
 const TripContext = createContext(null);
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const UNKNOWN_TRIP_MESSAGE = "Ce voyage n’existe pas ou vous n’y êtes pas membre.";
 
 export function TripContextProvider({ children }) {
   const { tripId } = useParams();
@@ -49,6 +51,15 @@ export function TripContextProvider({ children }) {
       return;
     }
 
+    // Lien tronqué ou mal copié : message clair plutôt qu'une erreur Postgres.
+    if (!UUID_PATTERN.test(tripId)) {
+      setTrip(null);
+      setRole(null);
+      setError(UNKNOWN_TRIP_MESSAGE);
+      setLoading(false);
+      return;
+    }
+
     if (!silent) {
       setLoading(true);
       setError("");
@@ -72,7 +83,7 @@ export function TripContextProvider({ children }) {
     if (tripError) {
       setError(`Impossible de charger ce voyage : ${getErrorMessage(tripError)}`);
     } else if (!data?.trip) {
-      setError("Ce voyage n’existe pas ou vous n’y êtes pas membre.");
+      setError(UNKNOWN_TRIP_MESSAGE);
     } else {
       setTrip({
         ...data.trip,

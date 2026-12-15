@@ -7,7 +7,7 @@ import Modal from "../ui/Modal";
 import cn from "../ui/cn";
 import { getTripDestinations } from "./destinations";
 
-const itemClass = "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-3xl px-1 text-[11px] font-semibold leading-none transition-colors sm:min-w-[5.5rem] sm:flex-none";
+const itemClass = "relative flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-3xl px-1 text-[11px] font-semibold leading-[1.4] transition-colors sm:min-w-[5.5rem] sm:flex-none";
 
 function DockItemContent({ icon: Icon, label, shortLabel, active, indicatorId }) {
   return (

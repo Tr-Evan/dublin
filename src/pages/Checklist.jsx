@@ -111,7 +111,7 @@ export default function Checklist() {
           <Card as="ul" padding="none" className="divide-y divide-line">
             {group.entries.map((item) => (
               <motion.li key={item.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-start gap-3 p-4">
-                <button type="button" disabled={!canWrite || busy === item.id} onClick={() => void toggleItem(item)} className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border transition disabled:cursor-not-allowed", item.is_done ? "border-primary bg-primary text-primary-foreground" : "border-line-strong text-transparent hover:border-primary")} aria-label={`${item.is_done ? "Décocher" : "Cocher"} ${item.title}`} aria-pressed={item.is_done}>
+                <button type="button" disabled={!canWrite || busy === item.id} onClick={() => void toggleItem(item)} className={cn("tap-area mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border transition disabled:cursor-not-allowed", item.is_done ? "border-primary bg-primary text-primary-foreground" : "border-line-strong text-transparent hover:border-primary")} aria-label={`${item.is_done ? "Décocher" : "Cocher"} ${item.title}`} aria-pressed={item.is_done}>
                   <Check size={15} aria-hidden="true" />
                 </button>
                 <div className="min-w-0 flex-1">

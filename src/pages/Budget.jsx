@@ -110,7 +110,7 @@ export default function Budget() {
     setBusy(true);
     setError("");
     try {
-      await addExpense({ tripId, title, amount, expenseDate, isShared });
+      await addExpense({ tripId, title, amount: amount.replace(",", "."), expenseDate, isShared });
       setTitle("");
       setAmount("");
       setExpenseDate(getToday());
@@ -272,7 +272,8 @@ export default function Budget() {
           <form onSubmit={(event) => void submit(event)} className="space-y-4">
             <Input label="Quoi ?" required maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Dîner du premier soir" />
             <div className="grid grid-cols-2 gap-3">
-              <Input label="Combien ?" required type="number" inputMode="decimal" min="0.01" max="99999999.99" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0,00 €" />
+              {/* Champ texte : `type="number"` refuse la virgule du clavier français sur certains téléphones. */}
+              <Input label="Combien ?" required type="text" inputMode="decimal" autoComplete="off" pattern="\d{1,8}([.,]\d{1,2})?" title="Un montant en euros, par exemple 12,50" value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^\d.,]/g, ""))} placeholder="0,00 €" />
               <Input label="Date" required type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} />
             </div>
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">

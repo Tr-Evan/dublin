@@ -15,6 +15,13 @@
   ::selection { background: rgb(var(--color-primary-rgb) / 0.25); color: var(--color-text-primary); }
 }
 
+/* iOS zoome sur la page dès qu'un champ de moins de 16 px prend le focus. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+  .family-map .leaflet-bar a { width: 40px; height: 40px; line-height: 40px; }
+}
+input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;

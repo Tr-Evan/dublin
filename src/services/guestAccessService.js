@@ -3,6 +3,7 @@ import getErrorMessage from "../utils/getErrorMessage";
 import { isMissingAccessSchema } from "./tripMembersService";
 
 export const PSEUDONYM_MAX_LENGTH = 40;
+export const REMOVED_MEMBER_MESSAGE = "L’organisateur vous a retiré de ce voyage. Si c’est une erreur, demandez-lui un nouveau lien d’invitation.";
 
 function firstRow(data) {
   return (Array.isArray(data) ? data[0] : data) ?? null;
@@ -62,6 +63,7 @@ export function getGuestAccessErrorMessage(error) {
     return "L'accès sans compte n'est pas activé pour le moment. Connectez-vous ou créez un compte pour rejoindre le voyage.";
   }
   if (/invalid or expired|no longer active/i.test(detail)) return "Ce lien d’invitation est invalide, expiré ou révoqué. Demandez un nouveau lien à l’organisateur.";
+  if (/removed by its organizer/i.test(detail)) return REMOVED_MEMBER_MESSAGE;
   if (/requires an account/i.test(detail)) return "Ce lien est réservé aux co-voyageurs : connectez-vous ou créez un compte.";
   if (/pseudonym/i.test(detail)) return `Choisissez un pseudonyme de 1 à ${PSEUDONYM_MAX_LENGTH} caractères.`;
   if (/too many pending/i.test(detail)) return "Trop de demandes sont en attente pour ce voyage. Réessayez plus tard.";

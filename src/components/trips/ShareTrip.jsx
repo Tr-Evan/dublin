@@ -172,7 +172,7 @@ function TripAccess() {
           <div key={key}>
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{title} · {items.length}</h3>
             {items.length ? (
-              <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+              <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {items.map((member) => {
                   const self = member.user_id === session?.user?.id;
                   const removable = member.role !== "admin" && !self;

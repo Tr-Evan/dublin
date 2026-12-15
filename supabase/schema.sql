@@ -223,6 +223,16 @@ create table if not exists public.trip_access_requests (
   constraint trip_access_requests_trip_user_key unique (trip_id, user_id)
 );
 
+-- Retraits décidés par l'organisateur : un lien d'invitation antérieur au retrait ne permet pas de
+-- revenir. Lu et écrit uniquement par les fonctions sécurisées (aucun accès client).
+create table if not exists public.trip_member_removals (
+  trip_id uuid not null references public.trips (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  removed_at timestamptz not null default now(),
+  removed_by uuid references public.profiles (id) on delete set null,
+  primary key (trip_id, user_id)
+);
+
 -- Étapes d'un voyage (road trip multi-logements) : destination, dates et hébergement par étape.
 -- `position` = ordre chronologique ; la première étape (position 0) est l'étape principale, dont
 -- l'hébergement reste recopié dans `trips.accommodation_*`. Plus d'une ligne = voyage multi-étapes.
@@ -919,6 +929,24 @@ as $$
     );
 $$;
 
+-- Profils lisibles : le sien et ceux des personnes avec qui l'on partage au moins un voyage.
+create or replace function public.is_trip_co_member(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_user_id = (select auth.uid())
+    or exists (
+      select 1
+      from public.trip_members as mine
+      join public.trip_members as theirs on theirs.trip_id = mine.trip_id
+      where mine.user_id = (select auth.uid())
+        and theirs.user_id = p_user_id
+    );
+$$;
+
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
@@ -1221,18 +1249,30 @@ as $$
 declare
   v_trip_id uuid;
   v_role text;
+  v_invited_at timestamptz;
 begin
   if (select auth.uid()) is null then raise exception 'Authentication is required'; end if;
   -- Un proche sans compte passe par request_trip_access (validation de l'organisateur).
   if public.is_anonymous_session() then raise exception 'An account is required to accept this invitation'; end if;
   if p_token is null or length(p_token) <> 64 then raise exception 'Invitation is invalid or expired'; end if;
 
-  select i.trip_id, i.role into v_trip_id, v_role
+  select i.trip_id, i.role, i.created_at into v_trip_id, v_role, v_invited_at
   from public.trip_invitations as i
   where i.token_hash = digest(p_token, 'sha256')
     and i.revoked_at is null
     and i.expires_at > now();
   if v_trip_id is null then raise exception 'Invitation is invalid or expired'; end if;
+
+  if exists (select 1 from public.trip_members as m where m.trip_id = v_trip_id and m.user_id = (select auth.uid())) then
+    return v_trip_id;
+  end if;
+  -- Retiré par l'organisateur : un lien antérieur au retrait ne permet pas de revenir.
+  if exists (
+    select 1 from public.trip_member_removals as r
+    where r.trip_id = v_trip_id and r.user_id = (select auth.uid()) and r.removed_at >= v_invited_at
+  ) then
+    raise exception 'Access to this trip was removed by its organizer';
+  end if;
 
   insert into public.trip_members (trip_id, user_id, role)
   values (v_trip_id, (select auth.uid()), v_role)
@@ -1414,6 +1454,9 @@ begin
   update public.trip_access_requests as r
   set status = 'revoked', decided_at = now(), decided_by = (select auth.uid())
   where r.trip_id = p_trip_id and r.user_id = p_user_id and r.status in ('pending', 'approved');
+  insert into public.trip_member_removals (trip_id, user_id, removed_by)
+  values (p_trip_id, p_user_id, (select auth.uid()))
+  on conflict (trip_id, user_id) do update set removed_at = now(), removed_by = excluded.removed_by;
   return true;
 end;
 $$;
@@ -1451,6 +1494,8 @@ grant execute on function public.can_write_trip(uuid) to authenticated;
 grant execute on function public.is_trip_owner(uuid) to authenticated;
 revoke all on function public.can_view_avatar(text) from public, anon;
 grant execute on function public.can_view_avatar(text) to authenticated;
+revoke all on function public.is_trip_co_member(uuid) from public, anon;
+grant execute on function public.is_trip_co_member(uuid) to authenticated;
 grant execute on function public.create_trip_invitation(uuid, text) to authenticated;
 grant execute on function public.list_trip_invitations(uuid) to authenticated;
 grant execute on function public.revoke_trip_invitation(uuid, uuid) to authenticated;
@@ -1483,6 +1528,7 @@ alter table public.day_schedule enable row level security;
 alter table public.departure_checklist enable row level security;
 alter table public.trip_invitations enable row level security;
 alter table public.trip_access_requests enable row level security;
+alter table public.trip_member_removals enable row level security;
 alter table public.trip_stages enable row level security;
 
 -- Remove legacy permissive policies before installing the strict role matrix.
@@ -1516,9 +1562,13 @@ begin
 end;
 $$;
 
+-- Pas de lecture globale : une session anonyme (proche sans compte) suffirait sinon à lister tous les comptes.
 drop policy if exists "Profiles are readable by authenticated users" on public.profiles;
-create policy "Profiles are readable by authenticated users" on public.profiles
-for select to authenticated using (true);
+drop policy if exists "Profiles are readable by trip co-members" on public.profiles;
+create policy "Profiles are readable by trip co-members" on public.profiles
+for select to authenticated using (
+  id = (select auth.uid()) or public.is_trip_co_member(id)
+);
 drop policy if exists "Users can update their own profile" on public.profiles;
 create policy "Users can update their own profile" on public.profiles
 for update to authenticated using (id = (select auth.uid()))
@@ -1550,19 +1600,15 @@ drop policy if exists "Trip members can read trip membership" on public.trip_mem
 drop policy if exists "Trip members can read trip memberships" on public.trip_members;
 create policy "Trip members can read trip memberships" on public.trip_members
 for select to authenticated using ((select public.is_trip_member(trip_id)));
+-- Aucune écriture directe : création du voyage (trigger), invitation, validation d'un proche et
+-- retrait passent par des fonctions `security definer`. Sinon, un organisateur pourrait ajouter
+-- n'importe quel compte à son voyage (et lire ensuite son profil et sa photo).
 drop policy if exists "Trip admins can add members" on public.trip_members;
 drop policy if exists "Trip admins can add trip members" on public.trip_members;
-create policy "Trip admins can add trip members" on public.trip_members
-for insert to authenticated with check ((select public.is_trip_owner(trip_id)));
 drop policy if exists "Trip admins can update members" on public.trip_members;
 drop policy if exists "Trip admins can update trip members" on public.trip_members;
-create policy "Trip admins can update trip members" on public.trip_members
-for update to authenticated using ((select public.is_trip_owner(trip_id)))
-with check ((select public.is_trip_owner(trip_id)));
 drop policy if exists "Trip admins can remove members" on public.trip_members;
 drop policy if exists "Trip admins can remove trip members" on public.trip_members;
-create policy "Trip admins can remove trip members" on public.trip_members
-for delete to authenticated using ((select public.is_trip_owner(trip_id)));
 
 drop policy if exists "Trip members can read journal posts" on public.journal_posts;
 create policy "Trip members can read journal posts" on public.journal_posts
@@ -1573,15 +1619,22 @@ create policy "Writers can create journal posts" on public.journal_posts
 for insert to authenticated with check (
   (select public.can_write_trip(trip_id)) and user_id = (select auth.uid())
 );
+-- Un souvenir n'est modifié que par son auteur ; supprimé par son auteur ou l'organisateur.
 drop policy if exists "Writers can update journal posts" on public.journal_posts;
 drop policy if exists "Trip travelers can update journal posts" on public.journal_posts;
 create policy "Writers can update journal posts" on public.journal_posts
-for update to authenticated using ((select public.can_write_trip(trip_id)))
-with check ((select public.can_write_trip(trip_id)) and user_id = (select auth.uid()));
+for update to authenticated using (
+  (select public.can_write_trip(trip_id)) and user_id = (select auth.uid())
+) with check (
+  (select public.can_write_trip(trip_id)) and user_id = (select auth.uid())
+);
 drop policy if exists "Writers can delete journal posts" on public.journal_posts;
 drop policy if exists "Trip travelers can delete journal posts" on public.journal_posts;
 create policy "Writers can delete journal posts" on public.journal_posts
-for delete to authenticated using ((select public.can_write_trip(trip_id)));
+for delete to authenticated using (
+  (select public.can_write_trip(trip_id))
+  and (user_id = (select auth.uid()) or (select public.is_trip_owner(trip_id)))
+);
 
 drop policy if exists "Trip members can read expenses" on public.expenses;
 create policy "Trip members can read expenses" on public.expenses
@@ -1595,9 +1648,14 @@ for insert to authenticated with check (
 );
 drop policy if exists "Writers can update expenses" on public.expenses;
 drop policy if exists "Trip travelers can update expenses" on public.expenses;
+-- Une dépense n'est modifiée que par celui qui l'a payée (pas de réattribution à soi d'une dépense d'autrui).
 create policy "Writers can update expenses" on public.expenses
-for update to authenticated using ((select public.can_write_trip(trip_id)))
-with check ((select public.can_write_trip(trip_id)) and payer_id = (select auth.uid()));
+for update to authenticated using (
+  (select public.can_write_trip(trip_id)) and payer_id = (select auth.uid())
+) with check (
+  (select public.can_write_trip(trip_id)) and payer_id = (select auth.uid())
+  and (reimbursed_to is null or (select public.is_trip_member(trip_id)))
+);
 drop policy if exists "Writers can delete expenses" on public.expenses;
 drop policy if exists "Trip travelers can delete expenses" on public.expenses;
 create policy "Writers can delete expenses" on public.expenses
@@ -1643,9 +1701,13 @@ with check (
   (select public.can_write_trip(trip_id))
   and (user_id = (select auth.uid()) or (select public.is_trip_owner(trip_id)))
 );
+-- Même périmètre que les fichiers (Storage) et l'interface : l'auteur du document ou l'organisateur.
 drop policy if exists "Writers can delete documents" on public.documents;
 create policy "Writers can delete documents" on public.documents
-for delete to authenticated using ((select public.can_write_trip(trip_id)));
+for delete to authenticated using (
+  (select public.can_write_trip(trip_id))
+  and (user_id = (select auth.uid()) or (select public.is_trip_owner(trip_id)))
+);
 
 drop policy if exists "Trip members can read places" on public.places;
 create policy "Trip members can read places" on public.places
@@ -1719,10 +1781,12 @@ grant update (title, destination, start_date, end_date, primary_color, theme_mod
   accommodation_lat, accommodation_lng, travelers_count, mobility_preferences, trip_preferences,
   hero_image_url, banner_image_url, hero_image_attribution)
   on public.trips to authenticated;
-grant select, insert, update, delete on public.trip_members,
+grant select on public.trip_members to authenticated;
+grant select, insert, update, delete on
   public.journal_posts, public.expenses, public.locations, public.documents,
   public.places, public.day_schedule, public.departure_checklist
 to authenticated;
+revoke all on public.trip_member_removals from public, anon, authenticated;
 
 -- Étapes : lecture par les membres du voyage (proches approuvés compris, comme `trips`) ;
 -- écriture réservée à l'organisateur, comme l'hébergement. Le verrou de génération

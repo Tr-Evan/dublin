@@ -98,7 +98,7 @@ function AppShell({ children }) {
   return (
     <div className="min-h-screen overflow-x-clip bg-ink text-white">
       <Header />
-      <main className="mx-auto max-w-7xl px-5 pb-10 pt-8 sm:px-8 sm:pt-10 md:px-10 md:pt-12">
+      <main className="mx-auto max-w-7xl px-5 pb-10 pt-5 sm:px-8 sm:pt-10 md:px-10 md:pt-12">
         <div key={location.pathname}>
           <BackBar />
           <Suspense fallback={<RouteLoader />}>

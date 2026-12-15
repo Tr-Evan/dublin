@@ -82,7 +82,8 @@ export async function removeTripMember(tripId, userId) {
 
 /** Messages lisibles pour les erreurs de gestion des membres. */
 export function getMemberActionErrorMessage(error) {
-  if (error?.code === "23503") return "Cette personne a des dépenses enregistrées dans le budget : supprimez-les ou réattribuez-les avant de la retirer.";
+  // 23001 : code renvoyé par les versions récentes de Postgres pour une suppression bloquée (RESTRICT).
+  if (["23503", "23001"].includes(error?.code)) return "Cette personne a des dépenses ou des remboursements dans le budget : supprimez-les avant de la retirer.";
   const detail = getErrorMessage(error);
   if (/already reviewed/i.test(detail)) return "Cette demande a déjà été traitée.";
   if (/not found/i.test(detail)) return "Cette personne ou cette demande n'existe plus.";

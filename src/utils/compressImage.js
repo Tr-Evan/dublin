@@ -35,18 +35,11 @@ export default async function compressImage(file) {
       throw new Error("L'image reste supérieure à 300 Ko après compression.");
     }
 
-    const result = new File(
+    return new File(
       [compressed],
       `souvenir-${crypto.randomUUID()}.jpg`,
       { type: "image/jpeg", lastModified: Date.now() },
     );
-    console.info(
-      "Taille originale:",
-      `${(file.size / 1024).toFixed(1)} Ko`,
-      "Taille compressée:",
-      `${(result.size / 1024).toFixed(1)} Ko`,
-    );
-    return result;
   } catch (compressionError) {
     throw new Error(`Compression de « ${file.name} » impossible : ${getErrorMessage(compressionError)}`);
   }

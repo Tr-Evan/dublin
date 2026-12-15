@@ -19,6 +19,7 @@ import { supabase } from "../services/supabaseClient";
 import { getAccountTheme, getInterfacePreferences, setAccountTheme, setInterfacePreferences } from "../styles/themeEngine";
 import getAuthErrorMessage, { MIN_PASSWORD_LENGTH } from "../utils/getAuthErrorMessage";
 import getErrorMessage from "../utils/getErrorMessage";
+import { isGuestUser } from "../utils/roles";
 
 function Section({ icon: Icon, title, info, children }) {
   const titleId = useId();
@@ -255,6 +256,8 @@ export default function Account() {
 
   if (authLoading) return <div className="flex items-center justify-center gap-3 py-24 text-sm text-muted"><LoaderCircle size={19} className="animate-spin text-primary" />Vérification de la session…</div>;
   if (!session) return <Navigate to="/admin" replace />;
+  // Proche sans compte : ni e-mail ni mot de passe à gérer.
+  if (isGuestUser(session.user)) return <Navigate to="/" replace />;
   if (!supabase) return <Alert tone="error">Configurez Supabase pour gérer votre compte.</Alert>;
 
   const name = displayNameOf(profile, user);

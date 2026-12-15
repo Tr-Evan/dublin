@@ -1,5 +1,11 @@
 /* En couche `components` : les utilitaires Tailwind restent prioritaires. */
 @layer components {
+  /* Petit bouton rond : zone tactile élargie de 8 px sans changer son apparence. */
+  .tap-area { position: relative; }
+  @media (pointer: coarse) {
+    .tap-area::after { content: ""; position: absolute; inset: -8px; }
+  }
+
   /* `.glass-card` est l'alias historique de la carte élevée. */
   .ui-card,
   .glass-card {

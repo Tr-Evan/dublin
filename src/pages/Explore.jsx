@@ -45,7 +45,7 @@ function Chip({ active, children, ...props }) {
     <button
       type="button"
       aria-pressed={active}
-      className={cn("inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition", active ? "border-primary bg-primary text-primary-foreground" : "border-line bg-elevated text-muted hover:border-line-strong hover:text-fg")}
+      className={cn("inline-flex min-h-9 [@media(pointer:coarse)]:min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition", active ? "border-primary bg-primary text-primary-foreground" : "border-line bg-elevated text-muted hover:border-line-strong hover:text-fg")}
       {...props}
     >
       {children}
@@ -306,15 +306,15 @@ export default function Explore() {
 
         {(!compact || showFilters) ? (
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            <select aria-label="Filtrer par statut" value={status} onChange={(event) => setStatus(event.target.value)} className="min-h-9 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
+            <select aria-label="Filtrer par statut" value={status} onChange={(event) => setStatus(event.target.value)} className="min-h-9 max-w-full [@media(pointer:coarse)]:min-h-10 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
               {statusFilters.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
-            <select aria-label="Trier" value={activeSort} onChange={(event) => setSort(event.target.value)} className="min-h-9 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
+            <select aria-label="Trier" value={activeSort} onChange={(event) => setSort(event.target.value)} className="min-h-9 max-w-full [@media(pointer:coarse)]:min-h-10 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
               <option value="name">Tri : nom</option>
               {proximity.size > 0 && <option value="distance">Tri : proximité</option>}
               <option value="date">Tri : date prévue</option>
             </select>
-            <select aria-label="Mode de trajet depuis l'hébergement" value={travelMode} onChange={(event) => setTravelMode(event.target.value)} className="min-h-9 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
+            <select aria-label="Mode de trajet depuis l'hébergement" value={travelMode} onChange={(event) => setTravelMode(event.target.value)} className="min-h-9 max-w-full [@media(pointer:coarse)]:min-h-10 rounded-xl border border-line bg-elevated px-3 text-xs font-semibold text-fg">
               {TRAVEL_MODE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>Trajets : {label}</option>)}
             </select>
             {hasNearby && <Chip active={onlyNearby} onClick={() => setOnlyNearby((value) => !value)}><BedDouble size={14} aria-hidden="true" />À moins d'1 km</Chip>}
@@ -331,14 +331,14 @@ export default function Explore() {
       <PageHeader
         eyebrow={trip.title}
         icon={Compass}
-        title={`Explorer ${trip.destination}`}
+        title={`Explorer ${trip.destinationPlace?.city || trip.destination.split(",")[0].trim()}`}
         actions={<>
           {canWrite && addButton}
-          {canWrite && <GeneratePlacesButton stage={stage} hasSuggestions={hasSuggestions} />}
           <Button href="#programme" variant="secondary" icon={CalendarDays} iconPosition="start">Programme</Button>
+          {canWrite && <GeneratePlacesButton stage={stage} hasSuggestions={hasSuggestions} />}
         </>}
       >
-        {hotel && <p className="mt-5 flex items-center gap-2 text-xs text-muted"><BedDouble size={15} aria-hidden="true" className="shrink-0 text-primary" />Depuis {stayName}{isMultiStage ? ` · ${stage.label}` : ""}{locating ? " · calcul en cours…" : ""}</p>}
+        {hotel && <p className="mt-4 flex items-center gap-2 text-xs text-muted sm:mt-5"><BedDouble size={15} aria-hidden="true" className="shrink-0 text-primary" />Depuis {stayName}{isMultiStage ? ` · ${stage.label}` : ""}{locating ? " · calcul en cours…" : ""}</p>}
       </PageHeader>
 
       {isMultiStage && (
@@ -347,7 +347,7 @@ export default function Explore() {
             <h2 className="text-sm font-semibold text-fg">Road trip · {stages.length} étapes</h2>
             <div className="flex flex-wrap items-center gap-3">
               {canWrite && <GenerateAllStagesButton stages={stages} stats={stageStats} />}
-              {isOrganizer && <Link to={`/trip/${tripId}/admin?edit=accommodation`} className="text-xs font-semibold text-primary underline-offset-4 hover:underline">Gérer les étapes</Link>}
+              {isOrganizer && <Link to={`/trip/${tripId}/admin?edit=accommodation`} className="inline-flex min-h-10 items-center text-xs font-semibold text-primary underline-offset-4 hover:underline">Gérer les étapes</Link>}
             </div>
           </div>
           <StageSelector stages={stages} value={stage.id} onChange={selectStage} stats={stageStats} />

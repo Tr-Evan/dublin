@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
-import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, useMapEvents } from "react-leaflet";
+import { CircleMarker, MapContainer, Marker, Pane, Polyline, Popup, TileLayer, Tooltip, useMapEvents, ZoomControl } from "react-leaflet";
 import { ImageOff, LocateFixed, Maximize2, Minimize2, Navigation, X } from "lucide-react";
 import { fetchRoute, formatRoute, getCachedRoute, getRouteKey, getRouteProfile } from "../../services/routingService";
 import { distanceInMeters } from "../../utils/distance";
@@ -8,6 +8,7 @@ import { getKindLabel, PLACE_KINDS } from "../../utils/placeCategories";
 import { getGoogleMapsUrl, getPriceInfo, getTravelInfo } from "../../utils/placeTravel";
 import Button from "../ui/Button";
 import { PriceTag, TravelTag } from "../ui/PlaceCard";
+import MapTouchGestures from "./MapTouchGestures";
 
 // Couleurs de rubrique, lisibles sur les fonds clair et sombre.
 export const KIND_COLORS = { visite: "#0f8b7d", food: "#dd7a2c", pub: "#b83f79" };
@@ -149,13 +150,13 @@ function SelectedPreview({ place, travel, routeLabel, price, mapsUrl, onOpen, on
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em]" style={{ color: colorFor(place) }}>{[getKindLabel(place.kind), place.category].filter(Boolean).join(" · ")}</p>
             <p className="truncate font-display text-base font-semibold text-fg">{place.name}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Fermer l'aperçu" className="-mr-1 -mt-1 rounded-full p-1.5 text-muted hover:bg-surface hover:text-fg"><X size={16} aria-hidden="true" /></button>
+          <button type="button" onClick={onClose} aria-label="Fermer l'aperçu" className="tap-area -mr-1 -mt-1 rounded-full p-1.5 text-muted hover:bg-surface hover:text-fg"><X size={16} aria-hidden="true" /></button>
         </div>
         {routeLabel && <p className="mt-1.5 text-xs font-semibold text-fg">Depuis l'hébergement : {routeLabel}</p>}
         {(travel || price) && <div className="mt-1.5 flex flex-wrap gap-1.5">{!routeLabel && <TravelTag travel={travel} className="px-2.5 py-1" />}<PriceTag price={price} className="px-2.5 py-1" /></div>}
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="secondary" onClick={onOpen}>Voir la fiche</Button>
-          <Button href={mapsUrl} size="sm" variant="soft" icon={Navigation} iconPosition="start" target="_blank" rel="noopener noreferrer">Google Maps</Button>
+          <Button type="button" size="sm" variant="secondary" className="max-sm:px-2.5" onClick={onOpen}>Voir la fiche</Button>
+          <Button href={mapsUrl} size="sm" variant="soft" className="max-sm:px-2.5" icon={Navigation} iconPosition="start" target="_blank" rel="noopener noreferrer">Google Maps</Button>
         </div>
       </div>
     </div>
@@ -241,10 +242,14 @@ export default function PlaceMap({ places, coordinates, proximity, hotel, hotelN
 
   return (
     <div className={`relative ${dark ? DARK_TILES_CLASS : ""} ${className}`}>
-      <MapContainer ref={setMap} center={[center.lat, center.lng]} zoom={14} scrollWheelZoom={false} className="family-map place-map !h-full">
+      <MapContainer ref={setMap} center={[center.lat, center.lng]} zoom={14} scrollWheelZoom={false} zoomControl={false} className="family-map place-map !h-full">
+        {/* En haut à gauche (position par défaut), les boutons passaient sous la légende. */}
+        <ZoomControl position="bottomright" zoomInTitle="Zoomer" zoomOutTitle="Dézoomer" />
         {/* La charte des tuiles OpenStreetMap exige un en-tête Referer. */}
         <TileLayer attribution={ATTRIBUTION} url={TILE_URL} maxZoom={19} referrerPolicy="strict-origin-when-cross-origin" />
         <MapClicks onBackground={() => onSelect(null)} />
+        {/* Plein écran : la page ne défile plus, un doigt peut de nouveau déplacer la carte. */}
+        <MapTouchGestures fullGestures={expanded} />
         {/* Tracés sous les marqueurs (overlayPane : 400). */}
         {hotel && (
           <Pane name="place-links" style={{ zIndex: 390 }}>

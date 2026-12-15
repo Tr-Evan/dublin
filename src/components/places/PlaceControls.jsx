@@ -21,7 +21,7 @@ export default function PlaceControls({ place, activity, actions, canWrite, onEd
   return (
     <Card variant="sand" padding="none" className="space-y-2 p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-elevated px-3 text-xs text-slate-300">
+        <label className="flex min-h-9 [@media(pointer:coarse)]:min-h-10 min-w-0 flex-[1_1_14rem] items-center gap-2 rounded-xl border border-line bg-elevated px-3 text-xs text-slate-300">
           <CalendarDays size={15} aria-hidden="true" className="shrink-0 text-mint" />
           <span className="whitespace-nowrap">Planifier</span>
           <input type="date" min={trip.startDate} max={trip.endDate} value={activity?.visit_date ?? ""} disabled={busy} onChange={(event) => void actions.updateDate(place.id, event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-fg outline-none" aria-label={`Planifier ${place.name}`} />

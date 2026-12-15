@@ -11,7 +11,7 @@ const variants = {
 };
 
 const sizes = {
-  sm: "min-h-9 gap-1.5 rounded-xl px-3 text-xs",
+  sm: "min-h-9 [@media(pointer:coarse)]:min-h-10 gap-1.5 rounded-xl px-3 text-xs",
   md: "min-h-[var(--control-height)] gap-2 rounded-2xl px-[var(--control-padding-x)] text-sm",
   icon: "h-[var(--control-height)] w-[var(--control-height)] shrink-0 rounded-xl",
 };

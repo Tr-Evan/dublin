@@ -101,7 +101,7 @@ export default function InfoTip({ label = "En savoir plus", children, className 
           }
         }}
         onBlur={(event) => { if (!panelRef.current?.contains(event.relatedTarget)) hide(); }}
-        className={cn("inline-grid h-8 w-8 shrink-0 place-items-center rounded-full align-middle transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/25", open ? "bg-primary-soft text-primary" : "text-muted hover:bg-primary-soft hover:text-primary", className)}
+        className={cn("tap-area inline-grid h-8 w-8 shrink-0 place-items-center rounded-full align-middle transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/25", open ? "bg-primary-soft text-primary" : "text-muted hover:bg-primary-soft hover:text-primary", className)}
         {...hover}
       >
         <Info size={16} aria-hidden="true" />

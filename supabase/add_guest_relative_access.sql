@@ -1,6 +1,8 @@
 -- HeyHans : proches invités sans compte (pseudonyme + validation par l'organisateur)
 -- et gestion des membres (accepter / refuser / retirer).
 -- Bloc idempotent, à coller tel quel dans le SQL Editor Supabase (déjà intégré à schema.sql).
+-- ⚠ Redéfinit accept_trip_invitation et remove_trip_member : relancer ensuite
+--   supabase/security_hardening.sql, sinon un membre retiré peut revenir avec son ancien lien.
 --
 -- Prérequis côté Supabase : Authentication → Sign In / Providers → activer « Allow anonymous sign-ins ».
 -- Le proche reçoit une session anonyme (rôle Postgres `authenticated`, claim JWT `is_anonymous = true`) :
